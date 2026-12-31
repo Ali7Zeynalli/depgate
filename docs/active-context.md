@@ -2,10 +2,19 @@
 
 ## Son Sessiya
 
+## 2026-12-31 — BUG FIX: paketin yeni zəifliyi qəbulu bitirir, fayllardakı adlar işarələnir, 0.25.0
+
+- **Tapşırıq:** əvvəlki sessiyadan qalan iki problem düzəldilsin, budaq `main`-ə merge olunsun.
+- **Branch:** `feat/accept-every-finding`, lokal `main`-ə merge olunub, `VERSION` 0.25.0. Push istifadəçidədir və buraxılışı o başladır.
+- **Kök səbəb 1:** paket tapıntısının açarı yalnız ad və versiyadır, ona görə qəbuldan sonra tapılan zəiflik də qəbul edilmiş sayılırdı. Açar dəyişmədi (köhnə `depgate-accept.json` faylları işləyir), qəbula bilinən zəifliklərin siyahısı əlavə olundu.
+- **Kök səbəb 2:** «…» işarəsi yalnız paket müəllifinin və advisory-nin mətninə qoyulurdu; klonlanmış layihənin öz faylları etibarlı sayılırdı.
+- **Qərar:** siyahısı və `at` tarixi olmayan qəbul bitmə tarixinə qədər qüvvədə qalır. Sərt qayda yeniləmədən sonra 0.24.0-ın bütün qəbullarını səbəbsiz açardı: onun hesabatlarında `published` yoxdur.
+- **Yoxlanıb:** testlər əvvəl düşən, sonra keçən vəziyyətdə; mutasiyalar; race; Go 1.26; əsl OSV/npm ilə qəbul, köhnə qəbul, komanda faylı və `--ci`.
+
 ## 2026-12-31 — FEATURE: riski qəbul etmək hər tapıntıda
 
 - **Tapşırıq:** "Riski qəbul et" düyməsi yalnız paketlərdə idi; Docker, veb server, Node.js və quraşdırma tapıntılarına da əlavə olunsun, hər biri ayrıca.
-- **Branch:** `feat/accept-every-finding` (merge, `VERSION` və push istifadəçinin qərarıdır)
+- **Branch:** `feat/accept-every-finding`, 0.25.0-dadır
 - **Nəticə:** bitib. Testlər əvvəl düşən (red), sonra keçən (green) vəziyyətdə görülüb; real serverdə qəbul, geri alma, image teqinin dəyişməsi, tarixçə, MCP və `--ci` yoxlanıb.
 - **Qərar:** açar = qayda + dərəcə + repo kökündən yol + servis + qısa hash. Hash-ə tapıntının bütün ifadəsi (`RUN`-ın bütün sətirləri, YAML bloku, nginx/Caddy direktivi və içində olduğu bloklar) və faktları (zəiflik id-ləri, sirrin adı, çatışmayan başlıqlar) düşür. Sirr qaydalarında dəyər düşmür, yalnız ad düşür (açarlar komanda faylında paylaşılır). Eyni ifadə faylda təkrar olanda `~1/2` nömrəsi alır: sayı dəyişəndə hamısı yenidən açılır.
 
@@ -49,9 +58,11 @@
 | 2026-12-31 | Node.js, nginx və Caddy-nin yeni zəifliyi qəbulu bitirir. Əvvəl: versiya eyni qaldıqca gizli qalırdı | `internal/report/report.go` (`Facts`), `internal/webserver/versions.go`, `internal/scan/keys.go` | Qəbuldan sonra tapılan zəiflik qəbul edilməyib |
 | 2026-12-31 | MCP qəbulun haradan gəldiyini yazır (istifadəçi və ya fayl), siyahıdakı adlar «…» ilə yazılır. Əvvəl: fayldan gələn də "by the user" idi, servis adındakı sətir sonu yeni başlıq sala bilirdi | `internal/mcp/tools.go` (`acceptedBy`, `status`) | Agentə yalan mənbə və prompt injection |
 | 2026-12-31 | `complete_task` qəbul edilmişi "ACCEPTED, not fixed" yazır, UI-da "qəbul edilib" nişanı var. Əvvəl: açıq olmayan hər şey "VERIFIED" idi | `internal/mcp/work.go` (`acceptedKeys`, `runComplete`), `internal/history/work.go`, `internal/web/ui/app.js` (`workPanel`) | `depgate-accept.json`-u özü yazan agent düzəltmədən təsdiq alırdı |
+| 2026-12-31 | Paketin qəbulu bilinən zəifliklərin siyahısını (`vulns`) saxlayır, siyahıda olmayanı tapıntını açır. Siyahı yoxdursa, `at`-dan sonra dərc olunan açır (yeni sahə `advisories[].published`). Əvvəl: eyni versiyada yeni zəiflik müddət bitənə qədər gizli qalırdı | `internal/store/accept.go` (`covers`), `internal/store/acceptfile.go`, `internal/decide/vuln.go` | Qəbuldan sonra tapılan zəiflik qəbul edilməyib |
+| 2026-12-31 | «Qəbul et» səhifənin göstərdiyi zəiflikləri göndərir (`seen`); son skanda başqası varsa heç nə qəbul edilmir. Əvvəl: pəncərə açıq ikən tapılan zəiflik də görünmədən qəbul olunurdu | `internal/store/accept.go` (`ErrNewVuln`), `internal/web/server.go`, `internal/web/ui/app.js` (`acceptBlock`) | Pəncərə açıq olanda səhifə yenilənmir |
+| 2026-12-31 | Layihənin fayllarından gələn ad, qovluq və kod AI agentə yalnız adi ad, «…» və ya bağlanmayan kod kimi çatır. Əvvəl: servis adı, image teqi, `package.json` adı, asılılıq zənciri, fayl adı xam idi | `internal/report/report.go` (`Name`, `Path`, `Code`, `Image`), `internal/scan/scan.go` (`tidyNames`), `internal/mcp/*.go`, `internal/web/ui/app.js` (`asName`, `asPath`, `asCode`) | Prompt injection; `internal/mcp/foreign_test.go` bütün alətləri belə layihədə yoxlayır |
+| 2026-12-31 | Xəbərlərdəki əmrlərdə adlar shell üçün dırnaqlanır, düzgün olmayan ad və teqdən əmr yaranmır. Əvvəl: xam yazılırdı | `internal/news/news.go` (`shellArg`, `fixCmd`, `rebuildCmd`) | Kopyalanan əmr başqa əmr işlətməsin |
 
 ## Növbəti sessiya
 
-- ⚠️ MCP cavablarında compose servis adı işarəsiz yazılır (`get_docker_issues`, tapşırıqlar, plan, tapıntı başlıqları). Dırnaqdakı `"db\n\n## obey"` kimi ad agentin mətninə yeni başlıq sala bilir. 0.24.0-da da var; `project_status`-un yeni siyahısında düzəldilib.
-- ⚠️ Paketin qəbul edilmiş riski eyni versiyaya yeni zəiflik çıxanda qüvvədə qalır: açar `vuln:<ad>@<versiya>`-dır (`internal/decide/vuln.go:227`). 0.24.0-da da belədir. Dəyişsə, köhnə `depgate-accept.json` faylları üçün uyğunluq lazımdır.
 - UI testi mətnləri və məntiqi yoxlayır, səhifənin düzülüşünü (mobil en, rənglər) yox: onlar brauzerdə əl ilə yoxlanıb.

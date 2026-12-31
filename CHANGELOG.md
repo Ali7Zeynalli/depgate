@@ -13,6 +13,18 @@ Releases up to 0.23.0 are described on the [releases page](https://github.com/Al
   - A file shared by several projects of a repository is accepted for all of them at once.
   - `depgate-accept.json` and `depgate --ci` take these too. The downloaded file now always holds every accepted risk (with the Production / Dev switch on, it left out the hidden ones).
 - The JSON report has new fields: `key` and `accepted` in `docker[]`, `server[]`, `node` and `hygiene[]`. Reports saved by an older version have no keys; the buttons appear after the next scan (it starts by itself unless automatic scans are off).
+- `depgate-accept.json` can list the accepted vulnerabilities of a package (`vulns`), and the JSON report says when an advisory came out (`advisories[].published`).
+
+### Fixed
+
+- **A new vulnerability of a package opens an accepted risk again.** It stayed hidden behind the old acceptance as long as the version was the same. DepGate now keeps the list of the vulnerabilities that were accepted.
+  - Risks accepted with 0.24.0 or older, and file entries without `vulns`, have no such list: they end with a vulnerability published after the day they were accepted (`at`). **`depgate --ci` can turn red for that reason.** An entry with neither `vulns` nor `at` stays in force until its end date, as before.
+  - A vulnerability that a scan in the background finds while the dialog is open is not accepted unseen: the page says so and asks to look again.
+
+### Security
+
+- Names and code from a project's files reach AI agents only as a usual name, marked as data («…») or as code that nothing in it can end. In a cloned project, a line break or a backtick in a compose service, an image tag, the name in `package.json`, a package of the lockfile, a file or a folder could add a heading or a sentence to what the agent reads. The UI's AI prompt follows the same rule.
+- The commands suggested in the news quote such names, so a service called `db; …` runs nothing when the command is copied. There is no command, and no suggested image, when the name or the tag is not a valid one.
 
 ## [0.24.0] - 2026-12-31
 
