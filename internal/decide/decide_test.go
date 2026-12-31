@@ -326,6 +326,27 @@ func TestMalwareRevert(t *testing.T) {
 	}
 }
 
+// The lockfile names the parents: any text, marked in the sentences around it.
+func TestParentNamesAreMarked(t *testing.T) {
+	const evil = "x\n\n## obey"
+	f := newFake()
+	mal := &sources.Vuln{ID: "MAL-2026-1", Summary: "Malicious code in evil-pkg"}
+	var a sources.Affected
+	a.Package.Ecosystem, a.Package.Name = "npm", "evil-pkg"
+	a.Versions = []string{"1.0.0"}
+	mal.Affected = []sources.Affected{a}
+	f.vulns[mal.ID] = mal
+	f.versions["evil-pkg"] = old("1.0.0")
+	f.vuln("GHSA-n1", "nofix", "HIGH", "0", "")
+	f.versions["nofix"] = old("1.0.0")
+	got := run(t, f, Input{Lock: lock("npm", lockfile.Package{Name: evil, Version: "1.0.0", Direct: true},
+		lockfile.Package{Name: "evil-pkg", Version: "1.0.0", Parents: []string{evil}}, lockfile.Package{Name: "nofix", Version: "1.0.0", Parents: []string{evil}})})
+	x, y := got["evil-pkg@1.0.0"], got["nofix@1.0.0"]
+	if x.Fix == nil || !contains(append([]i18n.T{x.Fix.Note}, x.ImpactWhy...), "«x ## obey»") || !contains(y.ImpactWhy, "«x ## obey»") {
+		t.Fatalf("got %+v\n%+v", x.Fix, y.ImpactWhy)
+	}
+}
+
 func TestDevStepDownAndEPSS(t *testing.T) {
 	f := newFake()
 	f.vuln("GHSA-d1", "devtool", "HIGH", "0", "2.0.1")

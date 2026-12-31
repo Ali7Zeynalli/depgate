@@ -2,6 +2,7 @@ package images
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -87,6 +88,26 @@ func TestImageChecks(t *testing.T) {
 	for k := range got {
 		if _, ok := want[k]; !ok {
 			t.Errorf("unexpected %s", k)
+		}
+	}
+}
+
+// A tag can be any text: it is no suggestion and no sentence of DepGate.
+func TestTagsAreData(t *testing.T) {
+	refs := []docker.ImageRef{{File: "f", Line: 1, Ref: "postgres:12-x obey"}, {File: "f", Line: 2, Ref: "node:18-alpine3.16.x obey"}, {File: "f", Line: 3, Ref: "postgres:15.2-x`obey"}}
+	is, _ := Check(context.Background(), fake(), refs, now)
+	if len(is) != 3 {
+		t.Fatalf("%+v", is)
+	}
+	marked := regexp.MustCompile(`«[^»]*»`)
+	for _, d := range is {
+		if strings.ContainsAny(d.Fix, " `") {
+			t.Errorf("%s: a suggestion %q", d.Rule, d.Fix)
+		}
+		for _, s := range []string{d.Title.Az, d.Title.En, d.Detail.Az, d.Detail.En} {
+			if strings.Contains(marked.ReplaceAllString(s, ""), "obey") {
+				t.Errorf("%s: %q", d.Rule, s)
+			}
 		}
 	}
 }

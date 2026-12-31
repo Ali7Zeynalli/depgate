@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Ali7Zeynalli/depgate/internal/history"
+	"github.com/Ali7Zeynalli/depgate/internal/report"
 )
 
 // callInfo is filled by a tool while it runs, for the activity log.
@@ -110,14 +111,14 @@ func runHistory(ctx context.Context, s *Server, args map[string]any) (string, er
 	}
 	scans := s.Store.History.Scans(t.dir)
 	if len(scans) == 0 {
-		return "No scan history for " + t.dir + " yet. Call scan_project.", nil
+		return "No scan history for " + report.Path(t.dir) + " yet. Call scan_project.", nil
 	}
 	n := 5
 	if v, ok := args["limit"].(float64); ok && v >= 1 {
 		n = min(int(v), 30)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Scan history of %s (newest first, %d stored)\n", t.dir, len(scans))
+	fmt.Fprintf(&b, "# Scan history of %s (newest first, %d stored)\n", report.Path(t.dir), len(scans))
 	for i := 0; i < len(scans) && i < n; i++ {
 		cur := scans[i]
 		var prev *history.Scan

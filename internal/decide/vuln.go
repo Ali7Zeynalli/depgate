@@ -298,7 +298,7 @@ func vulnFinding(ctx context.Context, d *Data, it *instance, in Input, g *graph,
 		if !it.pkg.Direct {
 			f.Fix = overrideFix(in.Mgr, name, f.Target, lockRoot(in))
 			if f.Target == "" {
-				f.Fix.Note = i18n.F("Zərərli paketi gətirən valideyni (%s) sil və ya dəyiş", "Remove or replace the parent that pulls in the malicious package (%s)", f.Chain[0])
+				f.Fix.Note = i18n.F("Zərərli paketi gətirən valideyni (%s) sil və ya dəyiş", "Remove or replace the parent that pulls in the malicious package (%s)", report.Name(f.Chain[0]))
 			}
 		}
 		f.Group = groupOf(f.Need, f.Impact)
@@ -347,7 +347,7 @@ func vulnFinding(ctx context.Context, d *Data, it *instance, in Input, g *graph,
 		f.Impact = report.ImpactUnknown
 		f.Why = append(f.Why, i18n.F("Hələ bu boşluğu düzəldən versiya yoxdur", "No version fixes this vulnerability yet"))
 		if !it.pkg.Direct {
-			f.ImpactWhy = append(f.ImpactWhy, i18n.F("Valideyn paketin (%s) alternativini və ya advisory-dəki müvəqqəti həlli yoxla", "Consider an alternative to the parent package (%s) or the workaround in the advisory", f.Chain[0]))
+			f.ImpactWhy = append(f.ImpactWhy, i18n.F("Valideyn paketin (%s) alternativini və ya advisory-dəki müvəqqəti həlli yoxla", "Consider an alternative to the parent package (%s) or the workaround in the advisory", report.Name(f.Chain[0])))
 		}
 		f.Group = groupOf(f.Need, report.ImpactYes)
 		return f, errs

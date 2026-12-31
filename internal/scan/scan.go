@@ -107,7 +107,7 @@ func progressLine(i, n int, dir string) string {
 // One scans a single project directory.
 func One(ctx context.Context, d *decide.Data, dir string, opt Options) report.Project {
 	abs, _ := filepath.Abs(dir)
-	p := report.Project{Dir: abs, Name: filepath.Base(abs), Findings: []report.Finding{}, Hygiene: []report.Check{}}
+	p := report.Project{Dir: abs, Name: report.Path(filepath.Base(abs)), Findings: []report.Finding{}, Hygiene: []report.Check{}}
 	unreadable := func(err error) report.Project { // nothing after this point runs
 		p.Errors = append(p.Errors, err.Error())
 		for _, a := range []string{report.AreaPackages, report.AreaNode, report.AreaDocker, report.AreaServer, report.AreaSetup} {
@@ -120,7 +120,7 @@ func One(ctx context.Context, d *decide.Data, dir string, opt Options) report.Pr
 		return unreadable(err)
 	}
 	if man.Name != "" {
-		p.Name = man.Name
+		p.Name = report.Name(man.Name)
 	}
 	remote, rel := project.Git(abs)
 	p.Repo, p.Path = remote, rel
@@ -135,7 +135,7 @@ func One(ctx context.Context, d *decide.Data, dir string, opt Options) report.Pr
 	if !lr.Approximate { // versions guessed from package.json ranges would show changes that never happened
 		p.Versions = make([]report.Version, 0, len(lr.Packages))
 		for _, x := range lr.Packages {
-			p.Versions = append(p.Versions, report.Version{Name: x.Name, Version: x.Version, Direct: x.Direct, Dev: x.Dev})
+			p.Versions = append(p.Versions, report.Version{Name: report.Name(x.Name), Version: report.Name(x.Version), Direct: x.Direct, Dev: x.Dev})
 		}
 	}
 
@@ -150,6 +150,11 @@ func One(ctx context.Context, d *decide.Data, dir string, opt Options) report.Pr
 	in := decide.Input{Lock: lr, Manifest: man, NodeVersion: nodeVer, Mgr: decide.ManagerOf(lr)}
 	dopt := decide.Options{CooldownDays: opt.CooldownDays, Now: opt.Now}
 	findings, errs, missed := decide.Packages(ctx, d, in, dopt)
+	for i := range findings { // the lockfile names the parents, whatever they are
+		for j, n := range findings[i].Chain {
+			findings[i].Chain[j] = report.Name(n)
+		}
+	}
 	p.Findings = findings
 	p.MarkUnchecked(report.AreaPackages, missed...)
 	p.Bundles = decide.Bundles(ctx, d, in, p.Findings, dopt)

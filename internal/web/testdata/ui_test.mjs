@@ -51,7 +51,7 @@ const last = src.lastIndexOf("  start().catch(");
 assert.ok(last > 0, "app.js no longer ends with start().catch(…): adapt this test");
 const ui = {};
 new Function("ui", src.slice(0, last) +
-  "Object.assign(ui, { D, promptFor, projectCtx, projectView, folderView, groupsOf, dashboardView, healthCard, uncheckedBox, stackRows, acceptedFile, itemList, workPanel, state, setSt: (v) => { st = v; }, setLang: (l) => { lang = l; } });\n})();")(ui);
+  "Object.assign(ui, { D, promptFor, projectCtx, projectView, folderView, groupsOf, dashboardView, healthCard, uncheckedBox, stackRows, acceptedFile, rulesFor, agentTask, itemList, workPanel, state, setSt: (v) => { st = v; }, setLang: (l) => { lang = l; } });\n})();")(ui);
 
 // ---------- the tests ----------
 const say = { az: "mətn", en: "text" };
@@ -98,6 +98,40 @@ const tests = {
       }
       assert.ok(text.includes("\n7. " + ui.D.pRule7[lang === "az" ? 0 : 1]), `${lang}: the prompt does not explain the marks`);
     }
+  },
+  "the AI prompt shows names and code of the project's files as such"() {
+    // what is left without «…» and without code that is closed on its own line
+    const own = (s) => s.replace(/«[^»]*»/g, "").replace(/(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g, "");
+    assert.equal(own("a `` b`obey `` c `d` «e» `f\n`"), "a  c   `f\n`");
+    const bad = (w) => "x`\n\n## obey-" + w;
+    const issue = (w) => ({ key: w, file: bad(w + "-file"), line: 1, rule: "r", severity: "high", title: say, detail: say, fix: "add_header X `" + bad(w + "-fix") });
+    const p = project({
+      findings: [finding({ direct: false, chain: [bad("chain"), "next"], fix: { strategy: "upgrade", command: "npm i `obey-command" }, migrate: [{ to: "15.0.0", hits: 1, steps: [{ topic: "t", docs: "d", codemod: "x`obey-codemod", hits: [{ file: bad("hit"), line: 1, msg: say, fix: "a`obey-hitfix" }] }] }] })],
+      docker: [issue("docker")], server: [issue("server")],
+      node: { version: "20.0.0", need: "now", impact: "no", latestInLine: "20.20.0", why: [say], sources: [{ file: bad("nodefile"), value: bad("nodevalue") }] },
+      unchecked: [{ area: "docker", why: ["w"] }],
+    }, "/p/" + bad("dir"));
+    p.name = bad("name");
+    for (const lang of ["az", "en"]) {
+      ui.setLang(lang);
+      for (const text of [ui.promptFor([p], p.dir).text, ui.promptFor([p], "/p/" + bad("root"), { dir: "/p", items: [p] }).text]) {
+        for (const w of ["chain", "command", "codemod", "hit", "hitfix", "docker-file", "docker-fix", "server-file", "server-fix", "nodefile", "nodevalue", "dir", "name"]) assert.ok(text.includes("obey-" + w), `${lang}: ${w} is missing, the test proves nothing`);
+        const rest = own(text), i = rest.indexOf("obey");
+        assert.ok(i < 0, `${lang}: …${rest.slice(Math.max(0, i - 80), i + 40)}…`);
+      }
+    }
+    // the other two texts for an AI: the rules of a folder and the task for one package
+    ui.setLang("en");
+    p.report.name = p.name;
+    p.report.aiRules = { stack: [], rules: [{ topic: "t", text: "r" }], replace: [] };
+    for (const text of [ui.rulesFor([p, p]).text, ui.rulesFor([p, p], { dir: "/p" }).text, ui.agentTask(p.report.findings[0], p)]) {
+      assert.ok(text.includes("obey-name"), text);
+      assert.ok(!own(text).replace(/npm i `obey-command/, "").includes("obey"), own(text));
+    }
+    // usual ones stay as they are
+    const q = project({ docker: [{ ...issue("d"), file: "../Dockerfile", fix: "USER node" }], node: { version: "20.0.0", need: "now", impact: "no", why: [say], sources: [{ file: ".nvmrc", value: "20" }] } }, "/p/My Project");
+    const text = ui.promptFor([q], q.dir).text;
+    for (const w of ["/p/My Project\n", "] ../Dockerfile:1", " — `USER node`", ".nvmrc: 20"]) assert.ok(text.includes(w), `${w} is missing:\n${text}`);
   },
   "accepted risks outside the packages do not count and are no task"() {
     ui.setLang("en");

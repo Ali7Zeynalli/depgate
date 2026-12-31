@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Ali7Zeynalli/depgate/internal/i18n"
 	"github.com/Ali7Zeynalli/depgate/internal/report"
@@ -465,10 +466,10 @@ func productOf(image, rule string) string {
 
 // fixCmd suggests the line to write for an image fix.
 func fixCmd(file, service, fix string) string {
-	if fix == "" || strings.ContainsAny(fix, " \n") {
+	base := shellArg(filepath.Base(file))
+	if report.Image(fix) == "" || base == "" || service != "" && shellArg(service) == "" {
 		return ""
 	}
-	base := shellArg(filepath.Base(file))
 	if strings.HasPrefix(service, "Helm/") {
 		name, tag, _ := strings.Cut(fix, ":")
 		return "repository: " + name + "  tag: \"" + tag + "\"   # " + base + " · helm upgrade <release> <chart> -f " + shellArg(file)
@@ -486,16 +487,23 @@ func fixCmd(file, service, fix string) string {
 var plainArg = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
 
 // shellArg makes a name from the project's files one word of a command that the
-// user copies: a service called "db; rm -rf ~" must not run anything.
+// user copies: a service called "db; rm -rf ~" must not run anything. "" when
+// the name has a line break or an invisible character: there is no command then.
 func shellArg(s string) string {
-	s = strings.Join(strings.Fields(filepath.ToSlash(s)), " ")
+	s = filepath.ToSlash(s)
 	if plainArg.MatchString(s) {
 		return s
+	}
+	if strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return ""
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func rebuildCmd(w Where) string {
+	if shellArg(w.File) == "" || w.Service != "" && shellArg(w.Service) == "" {
+		return ""
+	}
 	if strings.HasPrefix(w.Service, "Helm/") {
 		return "helm upgrade <release> <chart> -f " + shellArg(w.File) + "   # after the image has a new build"
 	}

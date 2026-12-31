@@ -2582,15 +2582,24 @@
   // quote early. The why, warnings and docker texts come marked from Go (report.Quote)
   const asData = (s) => "«" + String(s).replace(/«/g, "‹").replace(/»/g, "›").replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim().slice(0, 400) + "»";
   // the name of a file: a usual one stays, a sentence or a line break is data
-  const asName = (s) => (/^[^\s`«»\u0000-\u001f\u007f-\u009f]+$/.test(s) ? s : asData(s));
+  const asName = (s) => (/^[^\s`«»\u0000-\u001f\u007f-\u009f]+$/.test(s) ? s : asData(String(s).replace(/`/g, "'")));
+  // a folder or a project can have spaces, but must not start a line
+  const asPath = (s) => (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(s) ? asName(s) : s);
+  // code on one line that nothing in it can end: the fence is longer than its backticks (report.Code)
+  const asCode = (s) => {
+    s = String(s).trim().replace(/\n/g, " ⏎ ").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ");
+    let f = "`";
+    while (s.includes(f)) f += "`";
+    return f.length > 1 ? `${f} ${s} ${f}` : f + s + f;
+  };
   function promptFor(ps, rootDir, g) {
     const L = [], join = (xs) => (xs || []).map(tr).filter(Boolean).join("; ");
-    const label = (p) => g ? relName(p, g) + (p.name !== baseName(p.dir) ? " (" + p.name + ")" : "") : p.name;
+    const label = (p) => asPath(g ? relName(p, g) + (p.name !== baseName(p.dir) ? " (" + p.name + ")" : "") : p.name);
     let tasks = 0, nproj = 0;
     const hygAll = new Map();
-    const code = (x) => x.includes("\n") ? ["", "```", x, "```"] : ["`" + x + "`"];
+    const code = (x) => x.includes("\n") ? ["", "```", x, "```"] : [asCode(x)];
     L.push(t("pH1"), "", t("pIntro"), "");
-    L.push(`- ${t("pScope")}: ${rootDir}${g ? " — " + t("nProjects", ps.length) : ""}`);
+    L.push(`- ${t("pScope")}: ${asPath(rootDir)}${g ? " — " + t("nProjects", ps.length) : ""}`);
     const when = ps.map((p) => p.report.scannedAt).filter(Boolean).sort().pop() || st.lastScan;
     if (when) L.push(`- ${t("pScanned")}: ${fmtTime(when)} (${st.tool || "depgate"})`);
     L.push("", t("pRules"), ...["pRule1", "pRule2", "pRule3", "pRule4", "pRule5", "pRule6", "pRule7"].map((k, i) => `${i + 1}. ${t(k)}`), "");
@@ -2611,7 +2620,7 @@
       if (!fs.length && !opt.length && !nd && !bundles.length && !dock.length && !srvI.length) continue;
       nproj++;
       L.push(t("pProject", label(p)), "");
-      L.push(`- ${t("pPath")}: ${p.dir}`);
+      L.push(`- ${t("pPath")}: ${asPath(p.dir)}`);
       L.push(`- ${t("pMgr")}: ${r.manager || "npm"}${r.lockfile ? " · " + r.lockfile : " · " + t("noLockfile")}${r.node && r.node.version ? " · Node " + r.node.version : ""}`);
       if (r.approximate) L.push(`- ${t("pWarn")}: ${t("approx")}`);
       L.push("");
@@ -2620,13 +2629,13 @@
         const tags = [f.kind === "malware" ? t("malicious") : needText(f.kind, f.needUpdate), f.severity, f.kind === "vuln" || f.kind === "malware" ? "P" + f.priority : null, f.direct ? t("direct") : t("transitive"), f.dev ? "dev" : t("prod")].filter(Boolean);
         L.push(`### ${i + 1}. ${f.pkg} ${f.current}${f.target ? " → " + f.target : ""}  [${tags.join(" · ")}]`);
         if (f.title) L.push(`- ${t("pProblem")}: ${asData(f.title)}`);
-        if (!f.direct && f.chain && f.chain.length > 1) L.push(`- ${t("pChain")}: ${f.chain.join(" → ")}`);
+        if (!f.direct && f.chain && f.chain.length > 1) L.push(`- ${t("pChain")}: ${f.chain.map(asName).join(" → ")}`);
         if (f.advisories && f.advisories.length) L.push(`- ${t("pAdv")}: ` + f.advisories.map((a) => [a.id, (a.aliases || []).filter((x) => x.startsWith("CVE-")).join(", "), a.severity, a.cvss ? "CVSS " + a.cvss : "", a.epss ? "EPSS " + Math.round(a.epss * 100) + "%" : "", a.kev ? "CISA KEV" : "", a.fixed ? t("fixedIn", a.fixed).replace(/^ · /, "") : "", (a.weakness || []).map((w) => w.id + (tr(w.name) ? " " + tr(w.name) : "")).join(", "), a.url].filter(Boolean).join(" · ")).join("; "));
         if (f.about) L.push(`- ${t("aboutWhat").replace(/:$/, "")}: ${asData(f.about)}`);
         L.push(`- ${t("pWhy")}: ${join(f.why)}`);
         L.push(`- ${t("pImpact")}: ${impText(f.codeImpact)}${(f.impactWhy || []).length ? " — " + join(f.impactWhy) : ""}`);
         if (f.fix) {
-          L.push(`- ${t("pFix")} (${strat(f.fix.strategy)}):${f.fix.command ? " `" + f.fix.command.split("   #")[0] + "`" : ""}`);
+          L.push(`- ${t("pFix")} (${strat(f.fix.strategy)}):${f.fix.command ? " " + asCode(f.fix.command.split("   #")[0]) : ""}`);
           if (f.fix.snippet) L.push("", "```json" + (f.fix.file ? "  // " + f.fix.file : ""), f.fix.snippet, "```");
           if (tr(f.fix.note)) L.push(`- ${t("pNote")}: ${tr(f.fix.note)}`);
         }
@@ -2636,8 +2645,8 @@
           L.push(`- ${t("pMig")} (→ ${m.to}):`);
           for (const st of m.steps || []) {
             L.push(`  - ${st.topic} — ${st.docs}`);
-            if (st.codemod) L.push(`    - codemod: \`${st.codemod}\``);
-            for (const h of st.hits || []) L.push(`    - ${h.file}:${h.line} — ${tr(h.msg)}${h.fix ? " → `" + h.fix.split("\n")[0] + "`" : ""}`);
+            if (st.codemod) L.push(`    - codemod: ${asCode(st.codemod)}`);
+            for (const h of st.hits || []) L.push(`    - ${asName(h.file)}:${h.line} — ${tr(h.msg)}${h.fix ? " → " + asCode(h.fix.split("\n")[0]) : ""}`);
             for (const c of st.checks || []) L.push(`    - ${t("migChecks")}: ${tr(c)}`);
           }
           for (const n of m.notes || []) L.push(`  - release ${n.version}${n.url ? " (" + n.url + ")" : ""}: ${asData(n.breaking)}`);
@@ -2650,7 +2659,7 @@
           tasks++;
           L.push(`- ${b.name}${b.target ? " → " + b.target : ""} — ${join(b.why)}`);
           for (const it of b.items || []) L.push(`  - ${it.pkg} ${it.current}${it.target ? " → " + it.target : " (" + t("bundleStays") + ")"}${tr(it.note) ? " — " + tr(it.note) : ""}`);
-          if (b.command) L.push(`  - ${t("pFix")}: \`${b.command}\``);
+          if (b.command) L.push(`  - ${t("pFix")}: ${asCode(b.command)}`);
           if (b.docs) L.push(`  - ${t("docs")}: ${b.docs}`);
         }
         L.push("");
@@ -2659,7 +2668,7 @@
         L.push(t("pDocker"));
         for (const d of dock) {
           tasks++;
-          L.push(`- [${d.severity}] ${asName(d.file)}${d.line ? ":" + d.line : ""}${d.service ? " (" + d.service + ")" : ""} — ${tr(d.title)}${tr(d.detail) ? ": " + tr(d.detail) : ""}${d.fix ? " — `" + d.fix + "`" : ""}`);
+          L.push(`- [${d.severity}] ${asName(d.file)}${d.line ? ":" + d.line : ""}${d.service ? " (" + d.service + ")" : ""} — ${tr(d.title)}${tr(d.detail) ? ": " + tr(d.detail) : ""}${d.fix ? " — " + asCode(d.fix) : ""}`);
         }
         L.push("");
       }
@@ -2667,7 +2676,7 @@
         L.push(t("pServer"));
         for (const d of srvI) {
           tasks++;
-          L.push(`- [${d.severity}] ${asName(d.file)}${d.line ? ":" + d.line : ""}${d.service ? " (" + d.service + ")" : ""} — ${tr(d.title)}${tr(d.detail) ? ": " + tr(d.detail) : ""}${d.fix ? " — `" + d.fix + "`" : ""}`);
+          L.push(`- [${d.severity}] ${asName(d.file)}${d.line ? ":" + d.line : ""}${d.service ? " (" + d.service + ")" : ""} — ${tr(d.title)}${tr(d.detail) ? ": " + tr(d.detail) : ""}${d.fix ? " — " + asCode(d.fix) : ""}`);
         }
         L.push("");
       }
@@ -2676,12 +2685,12 @@
         const target = nd.securityFix || nd.latestInLine;
         L.push(t("pNode"), `- Node ${nd.version || nd.line || "?"}${target && target !== nd.version ? " → " + target : ""} [${needText("node", nd.need)}] — ${t("pImpact")}: ${impText(nd.impact)}`);
         if (nd.why && nd.why.length) L.push(`- ${t("pWhy")}: ${join(nd.why)}`);
-        if (nd.sources && nd.sources.length) L.push(`- ${t("pPath")}: ` + nd.sources.map((x) => `${x.file}: ${x.value}`).join("; "));
+        if (nd.sources && nd.sources.length) L.push(`- ${t("pPath")}: ` + nd.sources.map((x) => `${asName(x.file)}: ${asName(x.value)}`).join("; "));
         if (nd.vulns && nd.vulns.length) L.push(`- ${t("pAdv")}: ` + nd.vulns.map((v) => [(v.cve || []).join(", ") || v.id, v.severity, v.title && asData(v.title), v.url].filter(Boolean).join(" · ")).join("; "));
-        if (nd.command) L.push(`- ${t("pFix")}: \`${nd.command.split("   #")[0]}\``);
+        if (nd.command) L.push(`- ${t("pFix")}: ${asCode(nd.command.split("   #")[0])}`);
         L.push("");
       }
-      if (opt.length) { L.push(t("pOptional"), ...opt.map((f) => `- ${f.pkg} ${f.current} → ${f.target || f.latest || "?"}${f.dev ? " (dev)" : ""}${f.fix && f.fix.command ? " — `" + f.fix.command.split("   #")[0] + "`" : ""}`), ""); }
+      if (opt.length) { L.push(t("pOptional"), ...opt.map((f) => `- ${f.pkg} ${f.current} → ${f.target || f.latest || "?"}${f.dev ? " (dev)" : ""}${f.fix && f.fix.command ? " — " + asCode(f.fix.command.split("   #")[0]) : ""}`), ""); }
     }
     if (hygAll.size) {
       L.push("## " + t("pHyg").replace(/^#+\s*/, ""));
@@ -2692,7 +2701,7 @@
       L.push("");
     }
     const un = uncheckedOf(ps);
-    const unL = un.length ? ["## " + t("hUnk"), t("unTitle") + " " + t("unData"), ...un.map((u) => `- ${u.p.name || baseName(u.p.dir)}: ${t("unA_" + u.area)} — ${asData(u.why.join("; "))}`), ""] : [];
+    const unL = un.length ? ["## " + t("hUnk"), t("unTitle") + " " + t("unData"), ...un.map((u) => `- ${asPath(u.p.name || baseName(u.p.dir))}: ${t("unA_" + u.area)} — ${asData(u.why.join("; "))}`), ""] : [];
     if (!nproj && !hygAll.size) return { text: un.length ? [t("unFirst"), "", ...unL].join("\n") : t("aiNothing"), tasks: 0, projects: 0 };
     L.push(...unL, t("pReport"), t("pReportText"));
     return { text: L.join("\n"), tasks, projects: nproj };
@@ -2842,7 +2851,7 @@
     for (const p of ps) {
       const r = p.report && p.report.aiRules;
       if (!r) continue;
-      if (ps.length > 1) L.push(`### ${g ? relName(p, g) : p.report.name}${g && p.name !== baseName(p.dir) ? " (" + p.name + ")" : ""}`, "");
+      if (ps.length > 1) L.push(`### ${asPath(g ? relName(p, g) : p.report.name)}${g && p.name !== baseName(p.dir) ? " (" + asPath(p.name) + ")" : ""}`, "");
       if (r.stack && r.stack.length) {
         L.push("Stack (exact versions from the lockfile):");
         for (const x of r.stack) L.push(`- ${x.pkg} ${x.version}${x.docs ? " — " + x.docs : ""}`);
@@ -3164,8 +3173,8 @@
   function agentTask(f, p) {
     const join = (xs) => (xs || []).map(tr).filter(Boolean).join("; ");
     const L = [];
-    L.push(`${t("aProject")}: ${p.name} (${p.dir})`);
-    L.push(`${t("aPackage")}: ${f.pkg} ${f.current}${f.target ? " → " + f.target : ""} (${f.direct ? t("direct") : t("transitive") + ": " + (f.chain || []).join(" → ")}${f.dev ? ", devDependency" : ""})`);
+    L.push(`${t("aProject")}: ${asPath(p.name)} (${asPath(p.dir)})`);
+    L.push(`${t("aPackage")}: ${f.pkg} ${f.current}${f.target ? " → " + f.target : ""} (${f.direct ? t("direct") : t("transitive") + ": " + (f.chain || []).map(asName).join(" → ")}${f.dev ? ", devDependency" : ""})`);
     if (f.advisories && f.advisories.length) L.push("Advisory: " + f.advisories.map((a) => `${a.id}${a.severity ? " (" + a.severity + ")" : ""}${a.url ? " " + a.url : ""}`).join("; "));
     L.push(`${t("aWhy")}: ${join(f.why)}`);
     L.push(`${t("aImpact")}: ${impText(f.codeImpact)}${(f.impactWhy || []).length ? " — " + join(f.impactWhy) : ""}`);

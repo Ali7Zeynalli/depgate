@@ -3,6 +3,7 @@
 package report
 
 import (
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -475,6 +476,49 @@ func Name(s string) string {
 		names[i] = Quote(n, 120)
 	}
 	return strings.Join(names, ", ")
+}
+
+// Path shows a folder: as it is, also with spaces, but one that would start a
+// line of its own is marked like outside text.
+func Path(s string) string {
+	if strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) && r != ' ' }) {
+		return Name(s)
+	}
+	return s
+}
+
+// Code shows s as code on one line that nothing in s can end: the fence is
+// longer than every run of backticks in it.
+func Code(s string) string {
+	s = strings.ReplaceAll(strings.TrimSpace(s), "\n", " ⏎ ")
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsPrint(r):
+			return r
+		case unicode.IsSpace(r) || unicode.IsControl(r):
+			return ' '
+		}
+		return -1
+	}, s)
+	fence := "`"
+	for strings.Contains(s, fence) {
+		fence += "`"
+	}
+	if len(fence) > 1 {
+		return fence + " " + s + " " + fence
+	}
+	return fence + s + fence
+}
+
+var imageRe = regexp.MustCompile(`^(?:[\w./:@-]|\$\w+|\$\{\w+\})+$`)
+
+// Image returns s when it can be an image reference, also with variables such
+// as ${TAG}, and "" for anything else: no suggestion is made from that.
+func Image(s string) string {
+	if imageRe.MatchString(s) {
+		return s
+	}
+	return ""
 }
 
 // Quote marks text an outsider wrote (advisories, package authors, release

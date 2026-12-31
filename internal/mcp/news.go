@@ -60,18 +60,18 @@ func runNews(ctx context.Context, s *Server, args map[string]any) (string, error
 		} else if it.Maybe {
 			tags = append(tags, "may concern your stack")
 		}
-		fmt.Fprintf(&b, "\n## %s · %s · %s · %s\n%s\n", it.At.Format("2006-01-02"), it.Product, strings.Join(it.Topics, ","), strings.Join(tags, " · "), untrusted(it.Title.En, 200))
+		fmt.Fprintf(&b, "\n## %s · %s · %s · %s\n%s\n", it.At.Format("2006-01-02"), report.Name(it.Product), strings.Join(it.Topics, ","), strings.Join(tags, " · "), untrusted(it.Title.En, 200))
 		if it.Desc.En != "" {
 			fmt.Fprintf(&b, "%s\n", untrusted(it.Desc.En, 400))
 		}
 		for _, w := range it.Where {
-			fmt.Fprintf(&b, "- where: %s %s:%d %s\n", w.Dir, report.Name(w.File), w.Line, report.Name(w.Image))
+			fmt.Fprintf(&b, "- where: %s %s:%d %s\n", report.Path(w.Dir), report.Name(w.File), w.Line, report.Name(w.Image))
 		}
 		if it.Fix != "" {
-			fmt.Fprintf(&b, "- fixed in: %s\n", it.Fix)
+			fmt.Fprintf(&b, "- fixed in: %s\n", report.Name(it.Fix))
 		}
 		if it.Cmd != "" {
-			fmt.Fprintf(&b, "- suggestion: `%s`\n", it.Cmd)
+			fmt.Fprintf(&b, "- suggestion: %s\n", report.Code(it.Cmd))
 		}
 		if it.URL != "" {
 			fmt.Fprintf(&b, "- source: %s %s\n", it.Source, it.URL)

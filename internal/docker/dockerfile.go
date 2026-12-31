@@ -267,6 +267,15 @@ func subCommands(run string) (cmds [][]string, sudo bool) {
 	return cmds, sudo
 }
 
+// shown is a command of the file for the text of a finding.
+func shown(ws []string) string {
+	out := make([]string, len(ws))
+	for i, w := range ws {
+		out[i] = report.Name(w)
+	}
+	return strings.Join(out, " ")
+}
+
 func hasAny(ws []string, flags ...string) bool {
 	for _, w := range ws {
 		for _, f := range flags {
@@ -590,7 +599,7 @@ func (c *dfCtx) runRules(in instr, apt *bool, aptDone bool) []report.DockerIssue
 		if tool != "" && lockfix != "" && !lockDone {
 			lockDone = true
 			out = append(out, c.issue(in.Line, "dockerfile-npm-install", "medium",
-				i18n.F("Lock faylına sadiq olmayan quraşdırma (`%s`)", "Install does not enforce the lockfile (`%s`)", strings.Join(ws, " ")),
+				i18n.F("Lock faylına sadiq olmayan quraşdırma (`%s`)", "Install does not enforce the lockfile (`%s`)", shown(ws)),
 				i18n.F("Bu əmr lock faylından fərqli versiyalar quraşdıra bilər; build-lər təkrarlanmır və təhlükəli yeni versiya gələ bilər.",
 					"This command can install versions other than the lockfile pins, so builds drift and a malicious new release can slip in."), lockfix))
 		}

@@ -141,7 +141,7 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 				is.Detail.Az, is.Detail.En = is.Detail.Az+note.Az, is.Detail.En+note.En
 			}
 			if fix != "" {
-				is.Fix = name + ":" + fixTag(ver, fix) + rest
+				is.Fix = report.Image(name + ":" + fixTag(ver, fix) + rest)
 			}
 			out = append(out, is)
 		case "caddy":
@@ -216,14 +216,14 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 					Title:  i18n.F("Caddy %s: %d məlum zəiflik", "Caddy %s: %d known vulnerabilities", shown, len(lines)),
 					Detail: i18n.F("OSV.dev (Go vulndb) məlumatına görə: %s.", "According to OSV.dev (Go vulndb): %s.", strings.Join(lines, "; "))}
 				if fix != "" {
-					is.Fix = name + ":" + fixTag(ver, fix) + rest
+					is.Fix = report.Image(name + ":" + fixTag(ver, fix) + rest)
 				}
 				out = append(out, is)
 			} else if latest != "" && minorOf(exact) != minorOf(latest) && sources.CompareDotted(exact, latest) < 0 {
 				out = append(out, report.DockerIssue{File: r.File, Line: r.Line, Service: r.Service, Rule: "caddy-outdated", Severity: "low",
 					Title:  i18n.F("Caddy %s köhnədir (son: %s)", "Caddy %s is behind (latest: %s)", shown, latest),
 					Detail: i18n.F("Caddy yalnız son buraxılış xəttinə düzəliş verir; yeniləmədən əvvəl release qeydlərinə bax.", "Caddy only patches its latest release line; read the release notes before upgrading."),
-					Fix:    name + ":" + fixTag(ver, latest) + rest})
+					Fix:    report.Image(name + ":" + fixTag(ver, latest) + rest)})
 			}
 		}
 	}

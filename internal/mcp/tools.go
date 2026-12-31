@@ -187,7 +187,7 @@ func runStatus(ctx context.Context, s *Server, args map[string]any) (string, err
 func status(t target, p *report.Project) string {
 	var b strings.Builder
 	sm := p.Summary
-	fmt.Fprintf(&b, "# %s\n\n- Path: %s\n", p.Name, p.Dir)
+	fmt.Fprintf(&b, "# %s\n\n- Path: %s\n", p.Name, report.Path(p.Dir))
 	if t.entry == nil {
 		b.WriteString("- Not in DepGate's project list (scanned on demand; add it in the DepGate UI to keep it)\n")
 	}
@@ -233,7 +233,7 @@ func status(t target, p *report.Project) string {
 	if len(p.Bundles) > 0 {
 		b.WriteString("\n## Update together\n")
 		for _, x := range p.Bundles {
-			fmt.Fprintf(&b, "- %s → %s: `%s`\n", x.Name, x.Target, x.Command)
+			fmt.Fprintf(&b, "- %s → %s: %s\n", x.Name, x.Target, report.Code(x.Command))
 		}
 	}
 	if is := report.OpenIssues(p.Docker); len(is) > 0 {
@@ -288,7 +288,7 @@ func oneLine(f report.Finding) string {
 		if how != "" {
 			s += " — " + how + ":"
 		}
-		s += " `" + cmd(f.Fix.Command) + "`"
+		s += " " + report.Code(cmd(f.Fix.Command))
 	}
 	return s
 }
@@ -322,9 +322,9 @@ func runList(ctx context.Context, s *Server, args map[string]any) (string, error
 		if _, ok := groups[g]; !ok {
 			order = append(order, g)
 		}
-		line := "- " + e.Dir
+		line := "- " + report.Path(e.Dir)
 		if e.Name != "" {
-			line += " (" + e.Name + ")"
+			line += " (" + report.Path(e.Name) + ")"
 		}
 		if p := s.Store.Report(e.Dir); p != nil {
 			sm := p.Summary
@@ -346,7 +346,7 @@ func runList(ctx context.Context, s *Server, args map[string]any) (string, error
 	sort.Strings(order)
 	var b strings.Builder
 	for _, g := range order {
-		fmt.Fprintf(&b, "## %s\n%s\n\n", g, strings.Join(groups[g], "\n"))
+		fmt.Fprintf(&b, "## %s\n%s\n\n", report.Path(g), strings.Join(groups[g], "\n"))
 	}
 	return strings.TrimSpace(b.String()), nil
 }
@@ -444,7 +444,7 @@ func finding(b *strings.Builder, f report.Finding) {
 	}
 	fmt.Fprintf(b, "- Code impact: %s%s\n", f.Impact, prefix(" — ", en(f.ImpactWhy)))
 	if f.Fix != nil {
-		fmt.Fprintf(b, "- Fix (%s): `%s`\n", f.Fix.Strategy, cmd(f.Fix.Command))
+		fmt.Fprintf(b, "- Fix (%s): %s\n", f.Fix.Strategy, report.Code(cmd(f.Fix.Command)))
 		if f.Fix.Snippet != "" {
 			fmt.Fprintf(b, "\n```json\n// %s\n%s\n```\n", or(f.Fix.File, "package.json"), f.Fix.Snippet)
 		}
@@ -482,6 +482,14 @@ func prefix(p, s string) string {
 		return ""
 	}
 	return p + s
+}
+
+// code shows s as code after p, or nothing when s is empty.
+func code(p, s string) string {
+	if s == "" {
+		return ""
+	}
+	return p + report.Code(s)
 }
 
 // untrusted marks third-party text (advisories, release notes) as data.
@@ -523,9 +531,9 @@ func runCodeChanges(ctx context.Context, s *Server, args map[string]any) (string
 					fmt.Fprintf(&b, "Official codemod (run first, then review the diff): `%s`\n", st.Codemod)
 				}
 				for _, h := range st.Hits {
-					fmt.Fprintf(&b, "- %s:%d — %s\n  `%s`", h.File, h.Line, h.Msg.En, h.Code)
+					fmt.Fprintf(&b, "- %s:%d — %s\n  %s", report.Name(h.File), h.Line, h.Msg.En, report.Code(h.Code))
 					if h.Fix != "" {
-						fmt.Fprintf(&b, "\n  → `%s`", strings.ReplaceAll(h.Fix, "\n", " "))
+						fmt.Fprintf(&b, "\n  → %s", report.Code(strings.ReplaceAll(h.Fix, "\n", " ")))
 					}
 					b.WriteString("\n")
 				}
@@ -644,19 +652,19 @@ func plan(ps []*report.Project) string {
 		if len(fs)+len(p.Bundles)+len(dock) == 0 && !node {
 			continue
 		}
-		fmt.Fprintf(&b, "## Project %s\n- Path: %s\n- Package manager: %s · lockfile: %s\n\n", p.Name, p.Dir, or(p.Manager, "npm"), or(p.Lockfile, "none"))
+		fmt.Fprintf(&b, "## Project %s\n- Path: %s\n- Package manager: %s · lockfile: %s\n\n", p.Name, report.Path(p.Dir), or(p.Manager, "npm"), or(p.Lockfile, "none"))
 		for _, f := range fs {
 			tasks++
 			finding(&b, f)
 		}
 		for _, x := range p.Bundles {
 			tasks++
-			fmt.Fprintf(&b, "### Update together: %s → %s\n- %s\n- Command: `%s`\n\n", x.Name, x.Target, en(x.Why), x.Command)
+			fmt.Fprintf(&b, "### Update together: %s → %s\n- %s\n- Command: %s\n\n", x.Name, x.Target, en(x.Why), report.Code(x.Command))
 		}
 		if node {
 			tasks++
 			n := p.Node
-			fmt.Fprintf(&b, "### Node.js %s → %s\n- %s\n- Command: `%s`\n\n", or(n.Version, fmt.Sprint(n.Line)), or(n.SecurityFix, n.LatestInLine), en(n.Why), cmd(n.Command))
+			fmt.Fprintf(&b, "### Node.js %s → %s\n- %s\n- Command: %s\n\n", or(n.Version, fmt.Sprint(n.Line)), or(n.SecurityFix, n.LatestInLine), en(n.Why), report.Code(cmd(n.Command)))
 		}
 		for _, d := range dock {
 			tasks++
@@ -664,7 +672,7 @@ func plan(ps []*report.Project) string {
 			if strings.HasPrefix(d.Rule, "nginx-") || strings.HasPrefix(d.Rule, "caddy-") {
 				kind = "Web server"
 			}
-			fmt.Fprintf(&b, "- %s [%s] %s:%d %s — %s%s\n", kind, d.Severity, report.Name(d.File), d.Line, d.Service, d.Title.En, prefix(" → `", d.Fix)+map[bool]string{true: "`", false: ""}[d.Fix != ""])
+			fmt.Fprintf(&b, "- %s [%s] %s:%d %s — %s%s\n", kind, d.Severity, report.Name(d.File), d.Line, d.Service, d.Title.En, code(" → ", d.Fix))
 		}
 		if len(dock) > 0 {
 			b.WriteString("\n")
@@ -806,9 +814,7 @@ func runDocker(ctx context.Context, s *Server, args map[string]any) (string, err
 			fmt.Fprintf(&b, " (%s)", d.Service)
 		}
 		fmt.Fprintf(&b, " %s — %s — %s", d.Rule, d.Title.En, d.Detail.En)
-		if d.Fix != "" {
-			fmt.Fprintf(&b, "\n  → `%s`", strings.ReplaceAll(d.Fix, "\n", " ⏎ "))
-		}
+		b.WriteString(code("\n  → ", d.Fix))
 		if d.Accepted != nil {
 			b.WriteString("\n  " + acceptedNote(d.Accepted))
 		}

@@ -74,7 +74,7 @@ func Check(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, now t
 				return
 			}
 			seen[k] = true
-			out = append(out, report.DockerIssue{File: r.File, Line: r.Line, Service: r.Service, Rule: rule, Severity: sev, Title: title, Detail: detail, Fix: fix})
+			out = append(out, report.DockerIssue{File: r.File, Line: r.Line, Service: r.Service, Rule: rule, Severity: sev, Title: title, Detail: detail, Fix: report.Image(fix)})
 		}
 
 		// the image's own release line
@@ -132,8 +132,8 @@ func Check(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, now t
 				continue
 			}
 			add("image-os-eol", "high",
-				i18n.F("Image-in əməliyyat sistemi köhnəlib: %s", "The image's operating system is end of life: %s", v),
-				i18n.F("%s %s %s tarixindən yamaq almır; image-in içindəki sistem paketlərinin boşluqları düzəlməyəcək.", "%s %s gets no patches since %s; vulnerabilities in the image's system packages will not be fixed.", product, cycle, date(c)),
+				i18n.F("Image-in əməliyyat sistemi köhnəlib: %s", "The image's operating system is end of life: %s", report.Name(v)),
+				i18n.F("%s %s %s tarixindən yamaq almır; image-in içindəki sistem paketlərinin boşluqları düzəlməyəcək.", "%s %s gets no patches since %s; vulnerabilities in the image's system packages will not be fixed.", product, report.Name(cycle), date(c)),
 				r.Ref[:strings.LastIndex(r.Ref, ":")+1]+replaceVariant(tag, v, product))
 		}
 	}

@@ -251,6 +251,10 @@ func TestVersions(t *testing.T) {
 		{File: "docker-compose.yml", Line: 14, Service: "edge", Ref: "caddy:2.9"},
 		{File: "docker-compose.yml", Line: 18, Service: "x", Ref: "nginx:stable-alpine"},
 	}
+	// a tag can be any text: found, but no suggestion is made from it
+	for i, ref := range []string{"nginx:1.25.3-x obey", "caddy:2.7.6-x`obey", "caddy:2.9-$(obey)"} {
+		refs = append(refs, docker.ImageRef{File: "docker-compose.yml", Line: 30 + i, Ref: ref})
+	}
 	is, missed := Versions(context.Background(), f, refs, time.Now())
 	if len(missed) > 0 {
 		t.Errorf("every source answers, but not checked: %v", missed)
@@ -270,6 +274,11 @@ func TestVersions(t *testing.T) {
 	}
 	if i := byLine[14]; i.Rule != "caddy-outdated" || i.Fix != "caddy:2.10" {
 		t.Errorf("caddy 2.9: %+v", i)
+	}
+	for l := 30; l < 33; l++ {
+		if i := byLine[l]; i.Rule == "" || i.Fix != "" || strings.Contains(i.Title.En+i.Detail.En, "obey") {
+			t.Errorf("line %d: %+v", l, i)
+		}
 	}
 	if _, ok := byLine[18]; ok {
 		t.Errorf("floating tags are not checked: %+v", byLine[18])

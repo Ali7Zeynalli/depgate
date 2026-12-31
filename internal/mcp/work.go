@@ -186,7 +186,7 @@ func runOverview(ctx context.Context, s *Server, args map[string]any) (string, e
 	infoOf(ctx).project = t.dir
 	ts := tasksOf(p)
 	var b strings.Builder
-	fmt.Fprintf(&b, "# DepGate — what to do in %s\n\nPath: %s · package manager: %s · scanned: %s\n\n", p.Name, p.Dir, or(p.Manager, "npm"), p.ScannedAt.Format("2006-01-02 15:04"))
+	fmt.Fprintf(&b, "# DepGate — what to do in %s\n\nPath: %s · package manager: %s · scanned: %s\n\n", p.Name, report.Path(p.Dir), or(p.Manager, "npm"), p.ScannedAt.Format("2006-01-02 15:04"))
 	open := notChecked(p)
 	accepted := ""
 	if n := p.Summary.Accepted + len(p.AcceptedRisks()); n > 0 {
@@ -342,7 +342,7 @@ func runGetTask(ctx context.Context, s *Server, args map[string]any) (string, er
 		_ = s.Store.History.SaveSession(*w)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Task %s — %s\n\nProject: %s · package manager: %s\n", x.ID, x.Title, p.Dir, or(p.Manager, "npm"))
+	fmt.Fprintf(&b, "# Task %s — %s\n\nProject: %s · package manager: %s\n", x.ID, x.Title, report.Path(p.Dir), or(p.Manager, "npm"))
 	if def == nil {
 		b.WriteString("\nDepGate's last scan has nothing left in this task. Call complete_task to confirm it.\n" + notChecked(p, areaOf(x.Cat)))
 		return b.String(), nil
@@ -353,13 +353,13 @@ func runGetTask(ctx context.Context, s *Server, args map[string]any) (string, er
 	}
 	if x.ID == "node" && p.Node != nil {
 		n := p.Node
-		fmt.Fprintf(&b, "### Node.js %s → %s\n- %s\n- Change: `%s`\n- Also update every place that pins the version: .nvmrc, .node-version, engines, Dockerfile FROM, CI.\n\n", or(n.Version, fmt.Sprint(n.Line)), or(n.SecurityFix, n.LatestInLine), en(n.Why), cmd(n.Command))
+		fmt.Fprintf(&b, "### Node.js %s → %s\n- %s\n- Change: %s\n- Also update every place that pins the version: .nvmrc, .node-version, engines, Dockerfile FROM, CI.\n\n", or(n.Version, fmt.Sprint(n.Line)), or(n.SecurityFix, n.LatestInLine), en(n.Why), report.Code(cmd(n.Command)))
 	}
 	for _, d := range def.issues {
-		fmt.Fprintf(&b, "- [%s] %s:%d%s — %s\n  %s%s\n", d.Severity, report.Name(d.File), d.Line, prefix(" service ", d.Service), d.Title.En, d.Detail.En, prefix("\n  Use: `", d.Fix)+map[bool]string{true: "`", false: ""}[d.Fix != ""])
+		fmt.Fprintf(&b, "- [%s] %s:%d%s — %s\n  %s%s\n", d.Severity, report.Name(d.File), d.Line, prefix(" service ", d.Service), d.Title.En, d.Detail.En, code("\n  Use: ", d.Fix))
 	}
 	for _, c := range def.checks {
-		fmt.Fprintf(&b, "- %s%s\n  %s%s\n", c.Title.En, prefix(" (", c.File)+map[bool]string{true: ")", false: ""}[c.File != ""], c.Detail.En, prefix("\n  Add: `", c.Fix)+map[bool]string{true: "`", false: ""}[c.Fix != ""])
+		fmt.Fprintf(&b, "- %s%s\n  %s%s\n", c.Title.En, prefix(" (", c.File)+map[bool]string{true: ")", false: ""}[c.File != ""], c.Detail.En, code("\n  Add: ", c.Fix))
 	}
 	switch x.ID {
 	case "code", "plan":
@@ -472,7 +472,7 @@ func runComplete(ctx context.Context, s *Server, args map[string]any) (string, e
 			fmt.Fprintf(&b, "PARTLY done: %d of %d fixed. Still there:\n", done, len(x.Items))
 		default:
 			x.Status = "not_done"
-			fmt.Fprintf(&b, "NOT DONE: the new scan still shows all %d. Check that the lockfile changed (install was run in %s). Still there:\n", len(x.Items), t.dir)
+			fmt.Fprintf(&b, "NOT DONE: the new scan still shows all %d. Check that the lockfile changed (install was run in %s). Still there:\n", len(x.Items), report.Path(t.dir))
 		}
 		for _, l := range left {
 			fmt.Fprintf(&b, "- %s\n", l)

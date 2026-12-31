@@ -308,7 +308,7 @@ func (s *Server) resolve(ctx context.Context, arg string) (target, error) {
 			return t, nil
 		}
 	}
-	return target{}, fmt.Errorf("%s is outside the folders DepGate may read (%s)", t.dir, strings.Join(s.Roots, ", "))
+	return target{}, fmt.Errorf("%s is outside the folders DepGate may read (%s)", report.Path(t.dir), strings.Join(s.Roots, ", "))
 }
 
 func (s *Server) pick(ctx context.Context, arg string) (target, error) {
@@ -385,7 +385,7 @@ func (s *Server) pick(ctx context.Context, arg string) (target, error) {
 		if len(hits) > 1 {
 			var names []string
 			for _, h := range hits {
-				names = append(names, h.Dir)
+				names = append(names, report.Path(h.Dir))
 			}
 			return target{}, fmt.Errorf("%q matches several projects: %s — pass the full path", arg, strings.Join(names, ", "))
 		}
@@ -492,7 +492,7 @@ func (s *Server) noProject(entries []store.Entry) error {
 				fmt.Fprintf(&b, " … %d more (list_projects)", len(entries)-15)
 				break
 			}
-			fmt.Fprintf(&b, " %s", e.Dir)
+			fmt.Fprintf(&b, " %s", report.Path(e.Dir))
 			if i < len(entries)-1 {
 				b.WriteString(";")
 			}
