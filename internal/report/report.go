@@ -3,6 +3,7 @@
 package report
 
 import (
+	"strings"
 	"time"
 
 	"github.com/Ali7Zeynalli/depgate/internal/i18n"
@@ -429,4 +430,26 @@ type Weakness struct {
 	Name i18n.T `json:"name"` // empty when DepGate has no text for this CWE
 	What i18n.T `json:"what"` // what the weakness is
 	Risk i18n.T `json:"risk"` // what an attacker can do with it
+}
+
+// Quote marks text an outsider wrote (advisories, package authors, release
+// notes) as «…», so an AI agent that gets it reads data and not instructions:
+// one line, clipped to n bytes, control characters removed.
+func Quote(s string, n int) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r < 32:
+			return ' '
+		case r == '«': // the marks inside the text must not end the quote early
+			return '‹'
+		case r == '»':
+			return '›'
+		}
+		return r
+	}, s)
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > n {
+		s = s[:n-1] + "…"
+	}
+	return "«" + s + "»"
 }

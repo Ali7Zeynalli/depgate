@@ -17,4 +17,5 @@ Releases up to 0.23.0 are described on the [releases page](https://github.com/Al
 
 ### Security
 
+- AI agents get every text a package author or an advisory writer chose marked as data («…»). These came unmarked: the npm deprecation message, `engines.node` in `check_package`, a changed repository link, and the advisory titles of nginx and Caddy images. A line break in the repository link could even add a heading to the agent's plan.
 - Built with Go 1.27 (was 1.24, which gets no more security fixes). `go install` needs Go 1.26 or newer.

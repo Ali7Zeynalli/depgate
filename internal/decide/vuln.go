@@ -557,7 +557,7 @@ func checkTarget(ctx context.Context, d *Data, f *report.Finding, in Input, name
 		f.Warnings = append(f.Warnings, i18n.F("Diqqət: versiyanı fərqli hesab dərc edib (%s → %s)", "Note: published by a different account (%s → %s)", cm.NpmUser.Name, tm.NpmUser.Name))
 	}
 	if a, b := normRepo(cm.RepoURL()), normRepo(tm.RepoURL()); a != "" && a != b {
-		f.Warnings = append(f.Warnings, i18n.F("Şübhəli: repo linki dəyişib (%s → %s)", "Suspicious: repository URL changed (%s → %s)", a, orDash(b)))
+		f.Warnings = append(f.Warnings, i18n.F("Şübhəli: repo linki dəyişib (%s → %s)", "Suspicious: repository URL changed (%s → %s)", quoteRepo(a), quoteRepo(b)))
 	}
 	return nil
 }
@@ -571,11 +571,12 @@ func normRepo(u string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(u, "/"), ".git")
 }
 
-func orDash(s string) string {
+// quoteRepo marks a repository link: the package author can write any text there.
+func quoteRepo(s string) string {
 	if s == "" {
 		return "—"
 	}
-	return s
+	return report.Quote(s, 200)
 }
 
 func installedDirect(in Input, name string) (semver.Version, bool) {

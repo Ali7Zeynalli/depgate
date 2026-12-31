@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ali7Zeynalli/depgate/internal/report"
 	"github.com/Ali7Zeynalli/depgate/internal/semver"
 	"github.com/Ali7Zeynalli/depgate/internal/sources"
 )
@@ -172,7 +173,7 @@ func CheckPackage(ctx context.Context, d *Data, name, version string, in CheckIn
 		}
 	}
 	if pc.Deprecated != "" {
-		caution("Deprecated: " + pc.Deprecated)
+		caution("Deprecated: " + report.Quote(pc.Deprecated, 210)) // written by the package author
 	}
 
 	// a source that did not answer: what is known still blocks, everything else is open

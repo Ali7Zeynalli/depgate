@@ -118,7 +118,7 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 					sev = s
 				}
 				if len(lines) < 5 {
-					lines = append(lines, strings.Join(a.CVEs, "/")+note+" — "+a.Title)
+					lines = append(lines, strings.Join(a.CVEs, "/")+note+" — "+report.Quote(a.Title, 200))
 				}
 			}
 			if len(hit) > len(lines) {
@@ -191,7 +191,7 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 					label = cs[0]
 				}
 				if len(lines) < 5 {
-					lines = append(lines, label+" — "+firstLine(v.Summary, v.Details))
+					lines = append(lines, label+" — "+report.Quote(firstLine(v.Summary, v.Details), 200))
 				}
 				if x := v.FixedFor(caddyModule, exact); x != "" && (fix == "" || sources.CompareDotted(x, fix) > 0) {
 					fix = x

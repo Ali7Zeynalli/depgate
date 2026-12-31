@@ -29,9 +29,9 @@ func updateFinding(ctx context.Context, d *Data, it *instance, in Input, opt Opt
 	var curDep string
 	for _, pv := range info.Versions {
 		if pv.Version == cur.String() && pv.Deprecated {
-			curDep = pv.Reason
-			if curDep == "" {
-				curDep = "—"
+			curDep = "—"
+			if r := firstLine(pv.Reason); r != "" {
+				curDep = report.Quote(r, 700) // written by the package author
 			}
 		}
 	}
@@ -58,7 +58,7 @@ func updateFinding(ctx context.Context, d *Data, it *instance, in Input, opt Opt
 	case curDep != "":
 		f.Kind, f.Key = "deprecated", "deprecated:"+name+"@"+cur.String()
 		f.Need = report.NeedSoon
-		f.Why = append(f.Why, i18n.F("Bu versiya deprecated-dir: %s", "This version is deprecated: %s", firstLine(curDep)))
+		f.Why = append(f.Why, i18n.F("Bu versiya deprecated-dir: %s", "This version is deprecated: %s", curDep))
 		t := inMajor
 		if t == nil {
 			t = overall

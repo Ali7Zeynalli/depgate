@@ -23,6 +23,7 @@
 | 2026-12-31 | Go 1.24 → 1.27 (qurma), `go.mod` minimumu 1.24 → 1.26 | `go.mod`, `Dockerfile`, `.github/workflows/{ci,accuracy,release}.yml` | 1.24-ün dəstəyi bitib; `govulncheck` 1.24.13 ilə 30 boşluq göstərirdi, 1.27.5 ilə 0 |
 | 2026-12-31 | nginx siyahısı `<li>` qeydləri ilə oxunur, sətir adına görə tanınır. Əvvəl: hər qeyd `Severity:` sətri ilə tapılırdı. Canlı səhifə: 85 qeyddən 0 → 80 (4 `nginx/Windows`, 1 `all` qəsdən kənarda); `nginx:1.25.3` üçün 0 → 45 zəiflik | `internal/sources/nginx.go:54` | nginx.org `Severity:` sətirlərini çıxarıb |
 | 2026-12-31 | Ciddiliyi yazılmayan nginx qeydi `medium` sayılır. Əvvəl: `low` olardı və siyahıdan düşərdi | `internal/webserver/versions.go:113` | `sources.SeverityLevel`-dəki qayda ilə eyni: naməlum gizlədilmir |
+| 2026-12-31 | Paket müəllifinin və advisory yazanın mətni tapıntıya artıq «…» ilə yazılır: `deprecated`, repo linki, nginx/Caddy advisory başlığı; `check_package`-də `engines.node` də. Əvvəl: xam mətn; repo linkindəki sətir sonu agentin planına başlıq sala bilirdi | `internal/report/report.go:438`, `internal/decide/check.go:176`, `internal/decide/update.go:34`, `internal/decide/vuln.go:560`, `internal/webserver/versions.go`, `internal/mcp/tools.go:709` | Prompt injection; mənbədə işarələnir ki, MCP, UI və CLI eyni mətni alsın |
 
 ## Növbəti sessiya
 

@@ -289,7 +289,7 @@ func TestNginxVersionWithoutSeverity(t *testing.T) {
 	if i.Rule != "nginx-vulnerable" || i.Severity != "medium" || i.Fix != "nginx:1.30.4-alpine" || !strings.Contains(i.Title.En, "3 known") {
 		t.Errorf("got %+v", i)
 	}
-	if strings.Contains(i.Detail.En, "()") || !strings.Contains(i.Detail.En, "CVE-2026-42533 — Buffer overflow") {
+	if strings.Contains(i.Detail.En, "()") || !strings.Contains(i.Detail.En, "CVE-2026-42533 — «Buffer overflow when using map and regex»") {
 		t.Errorf("detail: %s", i.Detail.En)
 	}
 }
