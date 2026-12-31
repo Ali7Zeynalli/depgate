@@ -26,6 +26,7 @@ type Data struct {
 	F          sources.Fetcher
 	OSV        *sources.OSV
 	Node       *sources.NodeData
+	NodeMissed []string // Node.js data that could not be loaded
 	KEV        map[string]bool
 
 	mu    sync.Mutex
@@ -113,12 +114,19 @@ type instance struct {
 // HolderID marks a package npm replaced with a 0.0.1-security placeholder.
 const HolderID = "NPM-SECURITY-PLACEHOLDER"
 
-// Packages produces findings for all packages of one project.
-func Packages(ctx context.Context, d *Data, in Input, opt Options) ([]report.Finding, []string) {
-	var errs []string
+// Packages produces findings for all packages of one project. errs is everything
+// that went wrong; missed is the part of it that leaves packages unchecked: a
+// vulnerability or malware database did not answer, so a package without a
+// finding is not known to be clean.
+func Packages(ctx context.Context, d *Data, in Input, opt Options) (findings []report.Finding, errs, missed []string) {
 	addErr := func(e error) {
 		if e != nil {
 			errs = append(errs, e.Error())
+		}
+	}
+	miss := func(e error) {
+		if e != nil {
+			missed = append(missed, e.Error())
 		}
 	}
 	// 1. unique instances with valid semver versions
@@ -157,6 +165,7 @@ func Packages(ctx context.Context, d *Data, in Input, opt Options) ([]report.Fin
 	}
 	ids, err := d.OSV.Batch(ctx, qs)
 	addErr(err)
+	miss(err)
 	var need []string
 	seen := map[string]bool{}
 	for _, l := range ids {
@@ -169,18 +178,24 @@ func Packages(ctx context.Context, d *Data, in Input, opt Options) ([]report.Fin
 	}
 	vulns := map[string]*sources.Vuln{}
 	var vmu sync.Mutex
+	lost := 0 // advisories that match a package but could not be read
+	var lostErr error
 	parallel(need, 8, func(id string) {
 		v, err := d.OSV.Get(ctx, id)
 		vmu.Lock()
 		defer vmu.Unlock()
 		if err != nil {
 			errs = append(errs, err.Error())
+			lost, lostErr = lost+1, err
 			return
 		}
 		if v.Withdrawn == "" {
 			vulns[id] = v
 		}
 	})
+	if lost > 0 {
+		missed = append(missed, fmt.Sprintf("%d advisories could not be read (%v)", lost, lostErr))
+	}
 	for i, l := range ids {
 		if i >= len(insts) {
 			break
@@ -201,6 +216,7 @@ func Packages(ctx context.Context, d *Data, in Input, opt Options) ([]report.Fin
 	}
 	if adv, err := sources.NpmBulk(ctx, d.F, reqs); err != nil {
 		addErr(err)
+		miss(err)
 	} else {
 		for _, it := range insts {
 			for _, a := range adv[it.pkg.Name] {
@@ -336,7 +352,7 @@ func Packages(ctx context.Context, d *Data, in Input, opt Options) ([]report.Fin
 		}
 		return out[i].Pkg < out[j].Pkg
 	})
-	return out, dedupe(errs)
+	return out, dedupe(errs), missed
 }
 
 // knownVuln reports whether v (from npm) is already covered by an OSV record.

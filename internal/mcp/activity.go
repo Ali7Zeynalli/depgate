@@ -132,6 +132,9 @@ func runHistory(ctx context.Context, s *Server, args map[string]any) (string, er
 		su := cur.Summary
 		fmt.Fprintf(&b, "\n## %s — by %s\nnow: %d (code changes: %d) · plan: %d · malware: %d · critical: %d · high: %d · docker/server: %d\n",
 			cur.At.Format(time.RFC3339), by, su.NowEasy+su.NowCode, su.NowCode, su.Plan, su.Malware, su.Critical, su.High, cur.Docker+cur.Server)
+		if len(cur.Unchecked) > 0 {
+			fmt.Fprintf(&b, "NOT CHECKED in this scan: %s — earlier findings there are kept as open.\n", strings.Join(cur.Unchecked, ", "))
+		}
 		switch {
 		case d.First:
 			b.WriteString("First scan.\n")

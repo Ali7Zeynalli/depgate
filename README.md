@@ -149,6 +149,8 @@ depgate --view report.json    # open a saved report
 depgate --reset-password      # Docker: docker exec depgate depgate --reset-password
 ```
 
+`--ci` exits with **0** when nothing fails, **1** when a finding does, and **2** when the packages could not be checked: OSV.dev or the npm advisories did not answer, or the lockfile could not be read. A scan that saw nothing is never reported as clean — the UI shows **Not fully checked**, the history keeps the earlier findings open, and AI agents are told which part was not checked.
+
 Risks you accept in the UI also count for `--ci`. For CI on another machine, download `depgate-accept.json` (**Packages → Risk accepted**) and commit it to the repository root: the UI, `--ci` and your whole team then accept the same risks, each with its reason and end date. Malware can never be accepted.
 
 <details>

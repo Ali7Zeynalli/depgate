@@ -103,6 +103,8 @@ ul.why li { margin: 1px 0; }
 .chain { font-family: var(--mono); font-size: 12px; color: var(--quiet); margin: 2px 0 4px 17px; }
 .warnbox { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); font-size: 13px; }
 .warnbox div + div { margin-top: 3px; }
+.unbox { margin: 0 0 12px; }
+.unbox ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 .fix { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .fix .row { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; background: var(--line2); }
 .fix .row code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
@@ -468,6 +470,8 @@ svg.ring { width: 44px; height: 44px; flex: none; }
 svg.ring .track { fill: none; stroke: var(--line2); stroke-width: 6; }
 svg.ring .arc { fill: none; stroke-width: 6; stroke: var(--good); }
 svg.ring.bad .track { stroke: var(--bad); } svg.ring.hi .track { stroke: var(--hi); } svg.ring.warn .track { stroke: var(--warn); }
+svg.ring.unk .track { stroke: var(--quiet); stroke-dasharray: 5 4; }
+.health.unk .hl { color: var(--ink); }
 
 .stiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 0 0 14px; }
 .stiles .hslot { display: contents; }
@@ -628,6 +632,7 @@ svg.tspark polyline { fill: none; stroke: var(--accent); stroke-width: 1.8; stro
 .proj.dashbtn { margin-bottom: 6px; }
 .dbar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; margin: 12px 0 10px; }
 .seg.bad { background: var(--bad); } .seg.hi { background: #c4320a; } .seg.warn { background: var(--warn); } .seg.good { background: var(--good); }
+.seg.unk { background: var(--quiet); }
 .dlegend { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .dlegend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .dtop { display: flex; flex-direction: column; margin-top: 8px; }
@@ -639,6 +644,7 @@ svg.tspark polyline { fill: none; stroke: var(--accent); stroke-width: 1.8; stro
 .dshared .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chip.lvl-bad { background: var(--bad-bg); color: var(--bad); } .chip.lvl-hi { background: #ffeadf; color: #a62b06; }
 .chip.lvl-warn { background: var(--warn-bg); color: var(--warn); } .chip.lvl-good { background: var(--good-bg); color: var(--good); }
+.chip.lvl-unk { background: var(--line2); color: var(--ink); border: 1px dashed var(--quiet); }
 .dash .h3.sp { margin-top: 12px; }
 th .link.on { font-weight: 700; }
 .tscroll { overflow-x: auto; }
@@ -770,6 +776,7 @@ a { color: var(--accent); }
 .proj .cnt { color: var(--faint); font-size: 12px; }
 .pdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
 .pdot.bad { background: var(--bad); } .pdot.warn { background: var(--warn); } .pdot.good { background: var(--good); } .pdot.none { background: var(--line); }
+.pdot.unk { background: none; box-shadow: inset 0 0 0 2px var(--quiet); }
 .nbadge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--line2); color: var(--quiet); font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
 .nbadge.bad { background: var(--bad-bg); color: var(--bad); }
 .fgroup .kids { border-left-color: var(--line); margin-left: 14px; }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,12 +50,18 @@ func image(ref string) (prog, ver, rest string, ok bool) {
 
 // Versions checks the nginx and Caddy images of the project: known
 // vulnerabilities of the exact version (nginx.org advisories, OSV for Caddy)
-// and, for Caddy, a newer release. Lookups that fail are skipped.
-func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, now time.Time) []report.DockerIssue {
-	var out []report.DockerIssue
+// and, for Caddy, a newer release. Lookups that fail are skipped; missed says
+// which ones, because those servers are not known to be fine.
+func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, now time.Time) (out []report.DockerIssue, missed []string) {
+	miss := func(err error) {
+		if err != nil && !slices.Contains(missed, err.Error()) {
+			missed = append(missed, err.Error())
+		}
+	}
 	var ngxAdv []sources.NginxAdvisory
 	ngxLoaded := false
 	var ngxCycles []sources.Cycle
+	var ngxCyclesErr error
 	var caddyRel []sources.Release
 	caddyLoaded := false
 	osv := sources.NewOSV(f)
@@ -70,12 +77,15 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 		case "nginx":
 			if !ngxLoaded {
 				ngxLoaded = true
-				ngxAdv, _ = sources.NginxAdvisories(ctx, f)
-				ngxCycles, _ = sources.Cycles(ctx, f, "nginx")
+				var err error
+				ngxAdv, err = sources.NginxAdvisories(ctx, f)
+				miss(err)
+				ngxCycles, ngxCyclesErr = sources.Cycles(ctx, f, "nginx")
 			}
 			exact := ver
 			if strings.Count(ver, ".") < 2 { // "1.27" → newest 1.27.x
 				exact = ""
+				miss(ngxCyclesErr) // the exact version stays unknown
 				for _, c := range ngxCycles {
 					if c.Name == ver && c.Latest != "" {
 						exact = c.Latest
@@ -126,7 +136,9 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 		case "caddy":
 			if !caddyLoaded {
 				caddyLoaded = true
-				caddyRel, _ = sources.Releases(ctx, f, "caddyserver/caddy")
+				var err error
+				caddyRel, err = sources.Releases(ctx, f, "caddyserver/caddy")
+				miss(err)
 			}
 			latest, exact := "", ver
 			for _, rl := range caddyRel {
@@ -149,13 +161,18 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 			}
 			ids, err := osv.Query(ctx, "Go", caddyModule, exact)
 			if err != nil {
+				miss(err)
 				continue
 			}
 			sev, fix := "", ""
 			var lines []string
 			for _, id := range ids {
 				v, err := osv.Get(ctx, id)
-				if err != nil || v.Withdrawn != "" {
+				if err != nil {
+					miss(err)
+					continue
+				}
+				if v.Withdrawn != "" {
 					continue
 				}
 				s, _ := v.SeverityLevel()
@@ -197,7 +214,7 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 			}
 		}
 	}
-	return out
+	return out, missed
 }
 
 // fixTag keeps the precision of the original tag: "1.27" → "1.30", "1.27.1" → "1.30.6".

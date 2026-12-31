@@ -80,9 +80,10 @@ type Project struct {
 	Summary     Summary           `json:"summary"`
 	Findings    []Finding         `json:"findings"`
 	Errors      []string          `json:"errors,omitempty"`
-	Sources     []Source          `json:"sources,omitempty"` // data sources used for this scan
-	Bundles     []Bundle          `json:"bundles,omitempty"` // packages that must move together (react + react-dom, @nestjs/*, ...)
-	Docker      []DockerIssue     `json:"docker,omitempty"`  // Dockerfile / compose findings
+	Unchecked   []Unchecked       `json:"unchecked,omitempty"` // what this scan could not check: no finding there does not mean safe
+	Sources     []Source          `json:"sources,omitempty"`   // data sources used for this scan
+	Bundles     []Bundle          `json:"bundles,omitempty"`   // packages that must move together (react + react-dom, @nestjs/*, ...)
+	Docker      []DockerIssue     `json:"docker,omitempty"`    // Dockerfile / compose findings
 	DockerFiles []string          `json:"dockerFiles,omitempty"`
 	Server      []DockerIssue     `json:"server,omitempty"`      // nginx / Caddy config and version findings
 	ServerFiles []string          `json:"serverFiles,omitempty"` // nginx / Caddy configs that were checked
@@ -95,6 +96,46 @@ type Project struct {
 	// Versions are the installed packages of this scan; only the history uses
 	// them (to tell which versions changed), they are not saved in the report.
 	Versions []Version `json:"-"`
+}
+
+// Areas of a project a scan can fail to check.
+const (
+	AreaPackages = "packages"
+	AreaNode     = "node"
+	AreaDocker   = "docker"
+	AreaServer   = "server"
+	AreaSetup    = "setup"
+)
+
+// Unchecked is an area of the project a scan could not check, because a data
+// source did not answer or the lockfile could not be read.
+type Unchecked struct {
+	Area string   `json:"area"`
+	Why  []string `json:"why"`
+}
+
+// NotChecked returns why area could not be checked (nil when it was checked).
+func (p *Project) NotChecked(area string) []string {
+	for _, u := range p.Unchecked {
+		if u.Area == area {
+			return u.Why
+		}
+	}
+	return nil
+}
+
+// MarkUnchecked records why area could not be checked; without a reason it does nothing.
+func (p *Project) MarkUnchecked(area string, why ...string) {
+	if len(why) == 0 {
+		return
+	}
+	for i := range p.Unchecked {
+		if p.Unchecked[i].Area == area {
+			p.Unchecked[i].Why = append(p.Unchecked[i].Why, why...)
+			return
+		}
+	}
+	p.Unchecked = append(p.Unchecked, Unchecked{Area: area, Why: append([]string(nil), why...)})
 }
 
 // ImageItem is one image a project's Docker files use.
@@ -286,31 +327,36 @@ type Accepted struct {
 func Summarize(fs []Finding) Summary {
 	var s Summary
 	for _, f := range fs {
-		switch f.Group {
-		case GroupNowEasy:
-			s.NowEasy++
-		case GroupNowCode:
-			s.NowCode++
-		case GroupPlan:
-			s.Plan++
-		case GroupOptional:
-			s.Optional++
-		case GroupAccepted:
-			s.Accepted++
-			continue
-		default:
-			s.OK++
-		}
-		switch {
-		case f.Kind == "malware":
-			s.Malware++
-		case f.Kind == "vuln" && f.Severity == "critical":
-			s.Critical++
-		case f.Kind == "vuln" && f.Severity == "high":
-			s.High++
-		}
+		s.Count(f, 1)
 	}
 	return s
+}
+
+// Count adds finding f to the counters n times (-1 takes it out again).
+func (s *Summary) Count(f Finding, n int) {
+	switch f.Group {
+	case GroupNowEasy:
+		s.NowEasy += n
+	case GroupNowCode:
+		s.NowCode += n
+	case GroupPlan:
+		s.Plan += n
+	case GroupOptional:
+		s.Optional += n
+	case GroupAccepted:
+		s.Accepted += n
+		return
+	default:
+		s.OK += n
+	}
+	switch {
+	case f.Kind == "malware":
+		s.Malware += n
+	case f.Kind == "vuln" && f.Severity == "critical":
+		s.Critical += n
+	case f.Kind == "vuln" && f.Severity == "high":
+		s.High += n
+	}
 }
 
 // Migration describes the code changes for one move cur → To.

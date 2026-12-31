@@ -149,6 +149,8 @@ depgate --view report.json    # saxlanmış hesabatı aç
 depgate --reset-password      # Docker: docker exec depgate depgate --reset-password
 ```
 
+`--ci` problem yoxdursa **0**, tapıntı şərti pozursa **1**, paketlər yoxlana bilməyibsə **2** ilə bitir: OSV.dev və ya npm advisories cavab verməyib, yaxud lockfile oxunmayıb. Heç nə görə bilməyən skan heç vaxt «təmiz» sayılmır: interfeys **Tam yoxlanmadı** göstərir, tarixçə əvvəlki tapıntıları açıq saxlayır, AI agentlərə hansı hissənin yoxlanmadığı deyilir.
+
 İnterfeysdə qəbul etdiyin risklər `--ci`-da da nəzərə alınır. Başqa maşındakı CI üçün `depgate-accept.json`-u yüklə (**Paketlər → Risk qəbul edilib**) və repo-nun kök qovluğuna əlavə et: interfeys, `--ci` və bütün komanda eyni riskləri səbəbi və bitmə tarixi ilə qəbul edəcək. Zərərli paketin riski heç vaxt qəbul edilmir.
 
 <details>

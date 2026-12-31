@@ -9,6 +9,7 @@ package images
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,8 +39,9 @@ var codenames = map[string][2]string{
 	"bionic": {"ubuntu", "18.04"}, "focal": {"ubuntu", "20.04"}, "jammy": {"ubuntu", "22.04"}, "noble": {"ubuntu", "24.04"}, "oracular": {"ubuntu", "24.10"}, "plucky": {"ubuntu", "25.04"}, "questing": {"ubuntu", "25.10"}, "resolute": {"ubuntu", "26.04"},
 }
 
-// Check returns issues for the image references. Lookups that fail are skipped.
-func Check(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, now time.Time) []report.DockerIssue {
+// Check returns issues for the image references. Lookups that fail are skipped;
+// missed says which ones, because those images are not known to be fine.
+func Check(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, now time.Time) (out []report.DockerIssue, missed []string) {
 	cache := map[string][]sources.Cycle{}
 	cycles := func(product string) []sources.Cycle {
 		if cs, ok := cache[product]; ok {
@@ -48,11 +50,13 @@ func Check(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, now t
 		cs, err := sources.Cycles(ctx, f, product)
 		if err != nil {
 			cs = nil
+			if !errors.Is(err, sources.ErrNotFound) { // an unknown product is an answer
+				missed = append(missed, err.Error())
+			}
 		}
 		cache[product] = cs
 		return cs
 	}
-	var out []report.DockerIssue
 	seen := map[string]bool{}
 	for _, r := range refs {
 		name, tag := split(r.Ref)
@@ -133,7 +137,7 @@ func Check(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, now t
 				r.Ref[:strings.LastIndex(r.Ref, ":")+1]+replaceVariant(tag, v, product))
 		}
 	}
-	return out
+	return out, missed
 }
 
 func split(ref string) (name, tag string) {

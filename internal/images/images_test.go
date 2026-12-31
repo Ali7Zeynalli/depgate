@@ -37,7 +37,11 @@ func rules(t *testing.T, refs ...string) map[string]string {
 		rs = append(rs, docker.ImageRef{File: "docker-compose.yml", Line: i + 1, Service: "s", Ref: r})
 	}
 	out := map[string]string{}
-	for _, is := range Check(context.Background(), fake(), rs, now) {
+	issues, missed := Check(context.Background(), fake(), rs, now)
+	if len(missed) > 0 {
+		t.Errorf("every source answers, but not checked: %v", missed)
+	}
+	for _, is := range issues {
 		out[refs[is.Line-1]+" "+is.Rule] = is.Fix
 		if is.Title.Az == "" || is.Title.En == "" || is.Detail.Az == "" || is.Detail.En == "" {
 			t.Errorf("%s: not bilingual", is.Rule)

@@ -139,7 +139,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&c.offline, "offline", false, "never use the network, cache only")
 	fs.IntVar(&c.depth, "depth", 6, "how many folders deep to look for projects")
 	fs.BoolVar(&c.jsonOut, "json", false, "scan once and print the JSON report to stdout")
-	fs.BoolVar(&c.ci, "ci", false, "CI mode: scan once, print a summary, set the exit code")
+	fs.BoolVar(&c.ci, "ci", false, "CI mode: scan once, print a summary, set the exit code (1: a finding fails, 2: the packages could not be checked)")
 	fs.StringVar(&c.failOn, "fail-on", "high", "CI: fail at this severity or above (critical|high|moderate|low)")
 	fs.IntVar(&c.cooldown, "cooldown", 3, "never pick versions younger than N days as targets")
 	fs.IntVar(&c.rescan, "rescan", envInt("DEPGATE_RESCAN_HOURS", 12), "scan projects again when their last scan is older than N hours (0 = off; the UI can change it)")
@@ -284,6 +284,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			enc.SetIndent("", "  ")
 			if err := enc.Encode(rep); err != nil {
 				return 1
+			}
+			for i := range rep.Projects {
+				printUnchecked(stderr, &rep.Projects[i]) // says why the exit code is 2
 			}
 		} else {
 			printSummary(stderr, rep)
@@ -488,10 +491,14 @@ func serve(ctx context.Context, c config, b web.Backend, token string, au *auth.
 
 var sevRank = map[string]int{"low": 1, "moderate": 2, "high": 3, "critical": 4}
 
+// exitCode is 1 when a finding fails CI and 2 when the packages of a project
+// could not be checked: then "no finding" is not known to be true, and CI must
+// not go green on it.
 func exitCode(rep *report.Report, c config) int {
 	if !c.ci {
 		return 0
 	}
+	code := 0
 	lim := sevRank[strings.ToLower(c.failOn)]
 	if lim == 0 {
 		lim = 3
@@ -505,8 +512,22 @@ func exitCode(rep *report.Report, c config) int {
 				return 1
 			}
 		}
+		if len(p.NotChecked(report.AreaPackages)) > 0 {
+			code = 2
+		}
 	}
-	return 0
+	return code
+}
+
+// printUnchecked says what the scan of p could not check.
+func printUnchecked(w io.Writer, p *report.Project) {
+	names := map[string]string{
+		report.AreaPackages: L("npm paketləri", "npm packages"), report.AreaNode: "Node.js", report.AreaDocker: "Docker",
+		report.AreaServer: "nginx / Caddy", report.AreaSetup: L("layihə quruluşu", "project setup"),
+	}
+	for _, u := range p.Unchecked {
+		fmt.Fprintf(w, L("  !!! YOXLANMADI: %s — %s\n", "  !!! NOT CHECKED: %s — %s\n"), names[u.Area], strings.Join(u.Why, "; "))
+	}
 }
 
 func printSummary(w io.Writer, rep *report.Report) {
@@ -521,6 +542,7 @@ func printSummary(w io.Writer, rep *report.Report) {
 		if s.Malware > 0 {
 			fmt.Fprintf(w, L("  !!! ZƏRƏRLİ PAKET: %d — dərhal hesabata bax\n", "  !!! MALICIOUS PACKAGE: %d — open the report now\n"), s.Malware)
 		}
+		printUnchecked(w, &p)
 		fmt.Fprintf(w, L("  İndi et: kod dəyişmir %d · kod dəyişir %d · Planla %d · İstəyə görə %d · Lazım deyil %d\n", "  Do now: no code change %d · code change %d · Plan %d · Optional %d · Nothing to do %d\n"), s.NowEasy, s.NowCode, s.Plan, s.Optional, s.OK)
 		for _, f := range p.Findings {
 			if a := f.Accepted; a != nil {

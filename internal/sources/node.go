@@ -38,6 +38,7 @@ type NodeData struct {
 	Releases []NodeRelease
 	Schedule map[int]NodeLine // keyed by major
 	Core     []NodeVuln       // Node.js core vulnerabilities (security WG), nil when unavailable
+	Missed   []string         // what could not be loaded: without it "no finding" does not mean safe
 }
 
 // NodeVuln is one entry of nodejs/security-wg vuln/core/index.json — the data
@@ -53,9 +54,13 @@ type NodeVuln struct {
 	Severity    string   `json:"severity"`
 }
 
-const nodeCoreURL = "https://raw.githubusercontent.com/nodejs/security-wg/main/vuln/core/index.json"
+const (
+	nodeScheduleURL = "https://raw.githubusercontent.com/nodejs/Release/main/schedule.json"
+	nodeCoreURL     = "https://raw.githubusercontent.com/nodejs/security-wg/main/vuln/core/index.json"
+)
 
-// Node loads release and schedule data.
+// Node loads release and schedule data. Only the release list is required; what
+// else could not be loaded is named in Missed.
 func Node(ctx context.Context, f Fetcher) (*NodeData, error) {
 	b, err := f.Do(ctx, "GET", "https://nodejs.org/dist/index.json", nil, nil, 24*time.Hour)
 	if err != nil {
@@ -65,28 +70,33 @@ func Node(ctx context.Context, f Fetcher) (*NodeData, error) {
 	if err := json.Unmarshal(b, &nd.Releases); err != nil {
 		return nil, fmt.Errorf("nodejs.org index.json: %w", err)
 	}
-	sb, err := f.Do(ctx, "GET", "https://raw.githubusercontent.com/nodejs/Release/main/schedule.json", nil, nil, 7*24*time.Hour)
-	if err == nil {
-		var raw map[string]NodeLine
-		if json.Unmarshal(sb, &raw) == nil {
-			for k, v := range raw {
-				if n, err := strconv.Atoi(strings.TrimPrefix(k, "v")); err == nil {
-					nd.Schedule[n] = v
-				}
-			}
+	var lines map[string]NodeLine
+	if err := getJSON(ctx, f, nodeScheduleURL, 7*24*time.Hour, &lines); err != nil {
+		nd.Missed = append(nd.Missed, "Node.js end-of-life dates: "+err.Error())
+	}
+	for k, v := range lines {
+		if n, err := strconv.Atoi(strings.TrimPrefix(k, "v")); err == nil {
+			nd.Schedule[n] = v
 		}
 	}
-	if cb, err := f.Do(ctx, "GET", nodeCoreURL, nil, nil, 24*time.Hour); err == nil {
-		var raw map[string]NodeVuln
-		if json.Unmarshal(cb, &raw) == nil {
-			for k, v := range raw {
-				v.ID = k
-				nd.Core = append(nd.Core, v)
-			}
-			sort.Slice(nd.Core, func(i, j int) bool { return nd.Core[i].ID < nd.Core[j].ID })
-		}
+	var core map[string]NodeVuln
+	if err := getJSON(ctx, f, nodeCoreURL, 24*time.Hour, &core); err != nil {
+		nd.Missed = append(nd.Missed, "Node.js vulnerabilities: "+err.Error())
 	}
+	for k, v := range core {
+		v.ID = k
+		nd.Core = append(nd.Core, v)
+	}
+	sort.Slice(nd.Core, func(i, j int) bool { return nd.Core[i].ID < nd.Core[j].ID })
 	return nd, nil
+}
+
+func getJSON(ctx context.Context, f Fetcher, url string, ttl time.Duration, into any) error {
+	b, err := f.Do(ctx, "GET", url, nil, nil, ttl)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, into)
 }
 
 // KEV returns the set of CVE IDs in CISA's Known Exploited Vulnerabilities catalog.

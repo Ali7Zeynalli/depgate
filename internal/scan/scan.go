@@ -61,9 +61,10 @@ func Run(ctx context.Context, f sources.Fetcher, dirs []string, opt Options) *re
 	d := decide.NewData(f)
 	say("Node.js releases, CISA KEV…")
 	if nd, err := sources.Node(ctx, f); err == nil {
-		d.Node = nd
+		d.Node, d.NodeMissed = nd, nd.Missed
 	} else {
 		rep.Errors = append(rep.Errors, err.Error())
+		d.NodeMissed = []string{err.Error()}
 	}
 	if kev, err := sources.KEV(ctx, f); err == nil {
 		d.KEV = kev
@@ -101,10 +102,16 @@ func progressLine(i, n int, dir string) string {
 func One(ctx context.Context, d *decide.Data, dir string, opt Options) report.Project {
 	abs, _ := filepath.Abs(dir)
 	p := report.Project{Dir: abs, Name: filepath.Base(abs), Findings: []report.Finding{}, Hygiene: []report.Check{}}
+	unreadable := func(err error) report.Project { // nothing after this point runs
+		p.Errors = append(p.Errors, err.Error())
+		for _, a := range []string{report.AreaPackages, report.AreaNode, report.AreaDocker, report.AreaServer, report.AreaSetup} {
+			p.MarkUnchecked(a, err.Error())
+		}
+		return p
+	}
 	man, err := lockfile.ReadManifest(abs)
 	if err != nil {
-		p.Errors = append(p.Errors, err.Error())
-		return p
+		return unreadable(err)
 	}
 	if man.Name != "" {
 		p.Name = man.Name
@@ -116,8 +123,7 @@ func One(ctx context.Context, d *decide.Data, dir string, opt Options) report.Pr
 
 	lr, err := lockfile.Parse(abs)
 	if err != nil {
-		p.Errors = append(p.Errors, err.Error())
-		return p
+		return unreadable(err)
 	}
 	p.Manager, p.Lockfile, p.Approximate, p.Packages = decide.ManagerOf(lr), lr.File, lr.Approximate, len(lr.Packages)
 	if !lr.Approximate { // versions guessed from package.json ranges would show changes that never happened
@@ -133,11 +139,13 @@ func One(ctx context.Context, d *decide.Data, dir string, opt Options) report.Pr
 	mismatch := false
 	if p.Node != nil {
 		nodeVer, mismatch = p.Node.Version, p.Node.Mismatch
+		p.MarkUnchecked(report.AreaNode, d.NodeMissed...)
 	}
 	in := decide.Input{Lock: lr, Manifest: man, NodeVersion: nodeVer, Mgr: decide.ManagerOf(lr)}
 	dopt := decide.Options{CooldownDays: opt.CooldownDays, Now: opt.Now}
-	findings, errs := decide.Packages(ctx, d, in, dopt)
+	findings, errs, missed := decide.Packages(ctx, d, in, dopt)
 	p.Findings = findings
+	p.MarkUnchecked(report.AreaPackages, missed...)
 	p.Bundles = decide.Bundles(ctx, d, in, p.Findings, dopt)
 	decide.Migrations(ctx, d, abs, p.Findings)
 	directs := map[string]string{}
@@ -154,10 +162,14 @@ func One(ctx context.Context, d *decide.Data, dir string, opt Options) report.Pr
 	p.Docker, p.DockerFiles = docker.Scan(abs, root)
 	p.Images = images.ResolveOS(ctx, d.F, docker.Stack(abs, root), 20)
 	refs := docker.ImageRefs(abs, root)
-	p.Docker = append(p.Docker, images.Check(ctx, d.F, refs, opt.Now)...)
+	imgs, missed := images.Check(ctx, d.F, refs, opt.Now)
+	p.Docker = append(p.Docker, imgs...)
+	p.MarkUnchecked(report.AreaDocker, missed...)
 	docker.SortIssues(p.Docker)
 	p.Server, p.ServerFiles = webserver.Scan(abs, root)
-	p.Server = append(p.Server, webserver.Versions(ctx, d.F, refs, opt.Now)...)
+	srv, missed := webserver.Versions(ctx, d.F, refs, opt.Now)
+	p.Server = append(p.Server, srv...)
+	p.MarkUnchecked(report.AreaServer, missed...)
 	docker.SortIssues(p.Server)
 	docker.TagEnv(abs, p.Docker)
 	docker.TagEnv(abs, p.Server)

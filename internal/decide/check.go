@@ -19,7 +19,7 @@ type PackageCheck struct {
 	Requested  string     `json:"requested,omitempty"` // as asked: exact, range or empty
 	Version    string     `json:"version"`             // the version that was checked
 	Latest     string     `json:"latest,omitempty"`
-	Verdict    string     `json:"verdict"` // ok | caution | block
+	Verdict    string     `json:"verdict"` // ok | caution | block | unknown (a source did not answer)
 	Reasons    []string   `json:"reasons"`
 	Advisories []CheckAdv `json:"advisories,omitempty"`
 	Suggest    string     `json:"suggest,omitempty"` // safest version to install instead (or the same)
@@ -28,6 +28,7 @@ type PackageCheck struct {
 	Provenance bool       `json:"provenance"`
 	Engines    string     `json:"enginesNode,omitempty"`
 	Deprecated string     `json:"deprecated,omitempty"`
+	NotChecked []string   `json:"notChecked,omitempty"` // sources that did not answer
 }
 
 type CheckAdv struct {
@@ -85,7 +86,8 @@ func CheckPackage(ctx context.Context, d *Data, name, version string, in CheckIn
 		}
 	}
 
-	vulns := checkVulns(ctx, d, name, v)
+	vulns, missed := checkVulns(ctx, d, name, v)
+	pc.NotChecked = missed
 	for _, x := range vulns {
 		s, _ := x.SeverityLevel()
 		pc.Advisories = append(pc.Advisories, CheckAdv{ID: x.ID, Severity: s, Summary: clipText(firstLine(x.Summary, x.Details), 200), URL: x.URL(), Malware: x.IsMalware()})
@@ -155,6 +157,8 @@ func CheckPackage(ctx context.Context, d *Data, name, version string, in CheckIn
 		if man.Deprecated != "" {
 			pc.Deprecated = clipText(man.Deprecated, 200)
 		}
+	} else {
+		pc.NotChecked = append(pc.NotChecked, "npm registry: "+err.Error())
 	}
 	if pv != nil {
 		if !pv.Published.IsZero() {
@@ -169,6 +173,15 @@ func CheckPackage(ctx context.Context, d *Data, name, version string, in CheckIn
 	}
 	if pc.Deprecated != "" {
 		caution("Deprecated: " + pc.Deprecated)
+	}
+
+	// a source that did not answer: what is known still blocks, everything else is open
+	if len(pc.NotChecked) > 0 {
+		pc.Reasons = append(pc.Reasons, fmt.Sprintf("NOT CHECKED — %s. This does not mean the package is safe: try again when the source answers.", strings.Join(pc.NotChecked, "; ")))
+		if pc.Verdict != "block" {
+			pc.Verdict = "unknown"
+			return pc, nil
+		}
 	}
 
 	// suggest the safest version: this one if clean, else the newest clean, mature version in its major, else overall
@@ -214,25 +227,33 @@ func resolve(info *sources.PkgInfo, req string) (semver.Version, error) {
 	return v, nil
 }
 
-// checkVulns asks OSV and the npm advisory endpoint about one version.
-func checkVulns(ctx context.Context, d *Data, name string, v semver.Version) []*sources.Vuln {
-	var out []*sources.Vuln
-	if ids, err := d.OSV.Batch(ctx, []sources.Query{{Name: name, Version: v.String()}}); err == nil && len(ids) > 0 {
+// checkVulns asks OSV and the npm advisory endpoint about one version; missed is
+// what did not answer (then an empty list does not mean the version is clean).
+func checkVulns(ctx context.Context, d *Data, name string, v semver.Version) (out []*sources.Vuln, missed []string) {
+	ids, err := d.OSV.Batch(ctx, []sources.Query{{Name: name, Version: v.String()}})
+	if err != nil {
+		missed = append(missed, err.Error())
+	} else if len(ids) > 0 {
 		for _, id := range ids[0] {
-			if x, err := d.OSV.Get(ctx, id); err == nil && x.Withdrawn == "" {
+			x, err := d.OSV.Get(ctx, id)
+			if err != nil {
+				missed = append(missed, err.Error())
+			} else if x.Withdrawn == "" {
 				out = append(out, x)
 			}
 		}
 	}
-	if adv, err := sources.NpmBulk(ctx, d.F, map[string][]string{name: {v.String()}}); err == nil {
-		for _, a := range adv[name] {
-			x := sources.FromNpm(name, a)
-			if Affects(x, name, v) && !knownVuln(out, x) {
-				out = append(out, x)
-			}
+	adv, err := sources.NpmBulk(ctx, d.F, map[string][]string{name: {v.String()}})
+	if err != nil {
+		missed = append(missed, err.Error())
+	}
+	for _, a := range adv[name] {
+		x := sources.FromNpm(name, a)
+		if Affects(x, name, v) && !knownVuln(out, x) {
+			out = append(out, x)
 		}
 	}
-	return out
+	return out, missed
 }
 
 func safest(ctx context.Context, d *Data, info *sources.PkgInfo, from semver.Version, now time.Time, cooldown time.Duration) string {
@@ -255,8 +276,8 @@ func safest(ctx context.Context, d *Data, info *sources.PkgInfo, from semver.Ver
 			if tried++; tried > 8 {
 				break
 			}
-			if len(checkVulns(ctx, d, info.Name, v)) > 0 {
-				continue
+			if vulns, missed := checkVulns(ctx, d, info.Name, v); len(vulns)+len(missed) > 0 {
+				continue // vulnerable, or nobody could tell
 			}
 			if _, err := d.Manifest(ctx, info.Name, v.String()); err != nil {
 				continue

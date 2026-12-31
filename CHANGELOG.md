@@ -1,0 +1,15 @@
+# Changelog
+
+Releases up to 0.23.0 are described on the [releases page](https://github.com/Ali7Zeynalli/depgate/releases).
+
+## [Unreleased]
+
+### Fixed
+
+- A data source that does not answer, or a lockfile that cannot be read, no longer looks like "nothing found":
+  - `depgate --ci` exits with **2** when the packages could not be checked (it was 0). **This can turn a CI job red that was green before.**
+  - `check_package` answers **UNKNOWN** (it was OK, "No known vulnerabilities or malware").
+  - `complete_task` answers **NOT VERIFIED** and leaves the task open (it was "VERIFIED by a new scan").
+  - The history keeps the earlier findings open (they were counted as fixed).
+  - The UI shows **Not fully checked** with the area and the reason (it was "All good"); the other MCP tools say it too.
+- The JSON report has a new field `projects[].unchecked` (`area`, `why`).

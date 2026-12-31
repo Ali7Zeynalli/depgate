@@ -338,6 +338,17 @@
     hUrgent: ["Təcili diqqət", "Needs attention"],
     hPlan: ["Planlaşdır", "Plan ahead"],
     hOk: ["Qaydasındadır", "All good"],
+    hUnk: ["Tam yoxlanmadı", "Not fully checked"],
+    unShort: ["yoxlanmadı: {0}", "not checked: {0}"],
+    unTitle: ["Bu skan hər şeyi yoxlaya bilmədi. Bu sahələrdə problem görünməməsi onların təmiz olması demək deyil; mənbə cavab verəndə skanı təkrarla.",
+      "This scan could not check everything. That no problem is shown for these areas does not mean they are clean; scan again when the source answers."],
+    unFirst: ["Yoxlanan hissədə təcili iş tapılmadı.", "Nothing urgent in what could be checked."],
+    unHist: ["Bu sahələrdə əvvəlki tapıntılar açıq qalır: heç kim onların düzəldiyini görməyib.", "Earlier findings in these areas stay open: nobody saw them fixed."],
+    unA_packages: ["npm paketləri", "npm packages"],
+    unA_node: ["Node.js", "Node.js"],
+    unA_docker: ["Docker", "Docker"],
+    unA_server: ["nginx / Caddy", "nginx / Caddy"],
+    unA_setup: ["layihə quruluşu", "project setup"],
     hTasks: ["{0} vacib iş", "{0} important tasks"],
     hNoTasks: ["təcili iş yoxdur", "nothing urgent"],
     hClean: ["{0}/{1} paket təmiz", "{0}/{1} packages clean"],
@@ -654,6 +665,7 @@
     vOk: ["təhlükəsiz", "ok"],
     vCaution: ["ehtiyatla", "caution"],
     vBlock: ["quraşdırma", "do not install"],
+    vUnknown: ["yoxlanmadı", "not checked"],
     evConnect: ["qoşuldu", "connected"],
     sinceTitle: ["Son dəyişiklik", "Last change"],
     hOpen: ["Tarixçə →", "History →"],
@@ -1041,8 +1053,14 @@
   function dotOf(items) {
     if (!items.some((p) => p.report)) return "none";
     const c = items.reduce((a, p) => { const x = counts(p.report); return { urgent: a.urgent + x.urgent + x.mal, plan: a.plan + x.plan }; }, { urgent: 0, plan: 0 });
-    return c.urgent ? "bad" : c.plan ? "warn" : "good";
+    return c.urgent ? "bad" : uncheckedOf(items).length ? "unk" : c.plan ? "warn" : "good";
   }
+  // what the last scans could not check: [{ p, area, why }]
+  const uncheckedOf = (ps) => ps.flatMap((p) => ((p.report && p.report.unchecked) || []).map((u) => ({ p, area: u.area, why: u.why || [] })));
+  // "not needed" is only true when the Node.js data could be read
+  const nodeOpen = (r) => !!r.node && (r.node.need === "none" || r.node.need === "optional") && (r.unchecked || []).some((u) => u.area === "node");
+  const nodeNeed = (r) => (nodeOpen(r) ? t("hUnk") : needText("node", r.node.need));
+  const unNames = (un) => [...new Set(un.map((u) => u.area))].map((a) => t("unA_" + a)).join(", ");
   function projButton(p, label, child) {
     const pkg = p.name && p.name !== baseName(p.dir) ? p.name : "";
     return el("button", { class: "proj" + (child ? " child" : "") + (p.dir === current ? " active" : ""), title: p.dir + (pkg ? "\n" + pkg : ""), onclick: () => select(p.dir) },
@@ -1210,28 +1228,50 @@
       (e.f.kind === "malware" || e.f.kind === "removed" || e.f.severity === "critical" || e.f.severity === "high" || e.f.group === "now_easy" || e.f.group === "now_code"))
       .reduce((a, e) => a + occ(e), 0);
     const nodeTasks = ctx.nodes.filter((x) => x.n.need === "now").length;
-    return { n, inProj, migs, hits, hitsLater, pkgsNow, pkgsNowZero, pkgsLater, ds, high: sev("high"), medium: sev("medium"), low: sev("low"), mal, nodeNow,
+    const un = uncheckedOf(ctx.reps), isUn = (...as) => un.some((u) => as.includes(u.area));
+    return { un, isUn, n, inProj, migs, hits, hitsLater, pkgsNow, pkgsNowZero, pkgsLater, ds, high: sev("high"), medium: sev("medium"), low: sev("low"), mal, nodeNow,
       malProj: mal.reduce((a, e) => a + occ(e), 0),
       urgent: n("now_easy") + n("now_code"), urgentProj: inProj("now_easy") + inProj("now_code"),
       tasks: important + nodeTasks + sev("high"), total, clean: Math.max(0, total - flagged),
       devUrgent: es.filter((e) => e.f.dev && (e.f.group === "now_easy" || e.f.group === "now_code")).length, dsDev: ds.filter(isDevIssue).length };
   }
 
-  const levelOf = (x) => x.mal.length ? "bad" : x.urgent || x.nodeNow ? "hi" : x.n("plan") || x.high ? "warn" : "good";
-  const LVL = { bad: "hMal", hi: "hUrgent", warn: "hPlan", good: "hOk" };
+  // 0 only when the area was checked, otherwise "?"
+  const numOr = (x, v, ...areas) => v || (x.isUn(...areas) ? "?" : 0);
+  // "unk": nothing urgent is known, but a part was not checked, so it is not "all good"
+  const levelOf = (x) => x.mal.length ? "bad" : x.urgent || x.nodeNow ? "hi" : x.un.length ? "unk" : x.n("plan") || x.high ? "warn" : "good";
+  const LVL = { bad: "hMal", hi: "hUrgent", unk: "hUnk", warn: "hPlan", good: "hOk" };
   // the state of a project (or folder) at a glance: a ring of clean packages and one word
   function healthCard(ctx) {
     const x = factsOf(ctx);
     const tasks = x.tasks;
     const lvl = levelOf(x);
     const label = LVL[lvl];
-    const share = x.total ? x.clean / x.total : 1, C = 2 * Math.PI * 18;
-    const ring = sv("svg", { viewBox: "0 0 44 44", class: "ring " + lvl, role: "img", "aria-label": t("hClean", x.clean, x.total) },
+    const noPk = x.isUn("packages"); // then nobody knows how many packages are clean
+    const clean = noPk ? "" : t("hClean", x.clean, x.total);
+    const share = noPk ? 0 : x.total ? x.clean / x.total : 1, C = 2 * Math.PI * 18;
+    const ring = sv("svg", { viewBox: "0 0 44 44", class: "ring " + lvl, role: "img", "aria-label": clean || t("unShort", unNames(x.un)) },
       sv("circle", { cx: 22, cy: 22, r: 18, class: "track" }),
       sv("circle", { cx: 22, cy: 22, r: 18, class: "arc", "stroke-dasharray": (C * share).toFixed(1) + " " + C.toFixed(1), transform: "rotate(-90 22 22)" }));
     return el("div", { class: "health " + lvl }, ring,
       el("div", null, el("div", { class: "hl" }, t(label)),
-        el("div", { class: "quiet small" }, [tasks ? t("hTasks", tasks) : t("hNoTasks"), t("hClean", x.clean, x.total)].join(" · "))));
+        el("div", { class: "quiet small" }, [tasks ? t("hTasks", tasks) : x.un.length ? "" : t("hNoTasks"), clean, x.un.length ? t("unShort", unNames(x.un)) : ""].filter(Boolean).join(" · "))));
+  }
+  // which areas were not checked and why, one line per reason
+  function uncheckedBox(ctx) {
+    const un = uncheckedOf(ctx.reps);
+    if (!un.length) return null;
+    const by = new Map(); // the same reason in many projects is said once
+    for (const u of un) for (const w of u.why) {
+      const k = u.area + "|" + w;
+      if (!by.has(k)) by.set(k, { ...u, w, ps: [] });
+      by.get(k).ps.push(u.p);
+    }
+    const rows = [...by.values()], many = ctx.reps.length > 1;
+    return el("div", { class: "warnbox unbox", role: "status" }, el("div", null, el("b", null, t("hUnk") + ". "), t("unTitle")),
+      el("ul", null, rows.slice(0, 8).map((r) => el("li", null, el("b", null, t("unA_" + r.area)), " — ", r.w,
+        many ? el("span", { class: "quiet" }, " (" + r.ps.map((p) => p.name || baseName(p.dir)).slice(0, 4).join(", ") + (r.ps.length > 4 ? " …" : "") + ")") : null)),
+        rows.length > 8 ? el("li", null, "…") : null));
   }
 
   // five numbers under the title; each opens its section
@@ -1241,12 +1281,12 @@
       el("span", { class: "sv" }, value), el("span", { class: "ss" }, sub));
     const malNames = [...new Set(x.mal.map((e) => e.f.pkg + " " + e.f.current))];
     const tiles = [
-      tile(x.mal.length ? "bad" : "zero", t("tileMal"), x.mal.length, x.mal.length ? malNames.slice(0, 2).join(", ") + (x.malProj > x.mal.length ? " · " + t("inProjects", x.malProj) : "") : t("tileNone"), "packages", x.mal.length ? { grp: x.mal[0].f.group, open: keyOf(x.mal[0].f) } : null),
-      tile(x.urgent ? "hi" : "zero", t("tileNow"), x.urgent, t("tileNowSub", x.n("now_easy"), x.n("now_code")) + (x.urgentProj > x.urgent ? " · " + t("inProjects", x.urgentProj) : "") + (state.env === "all" && x.devUrgent ? " · " + t("ofDev", x.devUrgent) : ""), "packages", { grp: x.n("now_easy") ? "now_easy" : "now_code" }),
-      tile(x.hits ? "code" : "zero", t("tileCode"), x.hits,
-        [x.hits ? tn("tileCodeSub", x.pkgsNow) : x.pkgsNowZero ? tn("tileCodeZero", x.pkgsNowZero) : x.pkgsLater ? t("tileCodeNone") : t("tileNone"),
+      tile(x.mal.length ? "bad" : "zero", t("tileMal"), numOr(x, x.mal.length, "packages"), x.mal.length ? malNames.slice(0, 2).join(", ") + (x.malProj > x.mal.length ? " · " + t("inProjects", x.malProj) : "") : t(x.isUn("packages") ? "hUnk" : "tileNone"), "packages", x.mal.length ? { grp: x.mal[0].f.group, open: keyOf(x.mal[0].f) } : null),
+      tile(x.urgent ? "hi" : "zero", t("tileNow"), numOr(x, x.urgent, "packages"), x.isUn("packages") && !x.urgent ? t("hUnk") : t("tileNowSub", x.n("now_easy"), x.n("now_code")) + (x.urgentProj > x.urgent ? " · " + t("inProjects", x.urgentProj) : "") + (state.env === "all" && x.devUrgent ? " · " + t("ofDev", x.devUrgent) : ""), "packages", { grp: x.n("now_easy") ? "now_easy" : "now_code" }),
+      tile(x.hits ? "code" : "zero", t("tileCode"), numOr(x, x.hits, "packages"),
+        [x.hits ? tn("tileCodeSub", x.pkgsNow) : x.isUn("packages") ? t("hUnk") : x.pkgsNowZero ? tn("tileCodeZero", x.pkgsNowZero) : x.pkgsLater ? t("tileCodeNone") : t("tileNone"),
           x.hitsLater ? t("tileCodeMore", x.hitsLater) : x.pkgsLater && !x.hits ? tn("tileCodeLater", x.pkgsLater) : ""].filter(Boolean).join(" · "), "code"),
-      tile(x.high ? "warn" : x.ds.length ? "warn" : "zero", t("tileDs"), x.ds.length, x.ds.length ? t("tileDsSub", x.high, x.medium, x.low) + (state.env === "all" && x.dsDev ? " · " + t("ofDev", x.dsDev) : "") : t("tileNone"), ctx.docker.issues.length || !ctx.server.issues.length ? "docker" : "server"),
+      tile(x.high ? "warn" : x.ds.length ? "warn" : "zero", t("tileDs"), numOr(x, x.ds.length, "docker", "server"), x.ds.length ? t("tileDsSub", x.high, x.medium, x.low) + (state.env === "all" && x.dsDev ? " · " + t("ofDev", x.dsDev) : "") : t(x.isUn("docker", "server") ? "hUnk" : "tileNone"), ctx.docker.issues.length || !ctx.server.issues.length ? "docker" : "server"),
     ];
     if (!st.readOnly) tiles.push(slot(ctx.hkey, (h) => {
       const ds = h.projects.map((p) => p.scans.find((s) => !s.diff.first && (s.diff.new.length || s.diff.fixed.length || s.diff.changed.length))).filter(Boolean);
@@ -1286,10 +1326,10 @@
         const b = $(".tabs [aria-selected=true]"); if (b) b.focus();
       },
     }, t(TABL[k]), info[k][0] ? el("span", { class: "n " + info[k][1] }, info[k][0]) : null)));
-    const body = tab === "packages" ? packagesTab(ctx) : tab === "code" ? codeTab(x.migs) : tab === "docker" ? dockerTab(ctx.docker)
-      : tab === "server" ? dockerTab(ctx.server, "server")
+    const body = tab === "packages" ? packagesTab(ctx) : tab === "code" ? codeTab(x.migs) : tab === "docker" ? dockerTab(ctx.docker, "docker", x.isUn("docker"))
+      : tab === "server" ? dockerTab(ctx.server, "server", x.isUn("server"))
       : tab === "env" ? ctx.env() : tab === "ai" ? aiTab(ctx) : tab === "history" ? historyTab(ctx) : overviewTab(ctx, x);
-    const out = el("div", null, envSwitch(), tilesOf(ctx, x), bar, el("div", { class: "tabbody", role: "tabpanel", "aria-label": t(TABL[tab]) }, body));
+    const out = el("div", null, uncheckedBox(ctx), envSwitch(), tilesOf(ctx, x), bar, el("div", { class: "tabbody", role: "tabpanel", "aria-label": t(TABL[tab]) }, body));
     requestAnimationFrame(() => { const b = out.querySelector(".tabs [aria-selected=true]"); if (b && b.scrollIntoView && b.parentNode.scrollWidth > b.parentNode.clientWidth) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });
     return out;
   }
@@ -1322,7 +1362,7 @@
   function overviewTab(ctx, x) {
     const steps = stepsOf(ctx);
     const first = el("section", { class: "card steps" },
-      el("div", { class: "sh" }, el("h2", { class: "h3" }, t("firstTitle")), el("span", { class: "quiet small" }, steps.length ? t("firstHelp") : t("firstNone"))),
+      el("div", { class: "sh" }, el("h2", { class: "h3" }, t("firstTitle")), el("span", { class: "quiet small" }, steps.length ? t("firstHelp") : t(x.un.length ? "unFirst" : "firstNone"))),
       steps.map((s) => el("div", { class: "step " + s.lvl },
         el("span", { class: "rail", "aria-hidden": "true" }),
         el("div", { class: "st" },
@@ -1336,24 +1376,24 @@
     const segs = [["now_easy", "hi", t("tEasy")], ["now_code", "code", t("tCode")], ["plan", "warn", t("tPlan")], ["optional", "muted", t("tOptional")], ["accepted", "good", t("tAccepted")]]
       .map(([g, c, l]) => ({ g, c, l, v: x.n(g) })).filter((z) => z.v);
     const pk = el("button", { class: "card ocard", onclick: () => goTab("packages") },
-      el("span", { class: "oh" }, el("span", { class: "h3" }, t("tabPackages")), el("span", { class: "quiet small" }, t("hClean", x.clean, x.total))),
-      segs.length ? el("span", { class: "sbar", role: "img", "aria-label": segs.map((z) => z.l + " " + z.v).join(", ") }, segs.map((z) => { const x = el("span", { class: z.c }); x.style.flexGrow = String(z.v); return x; })) : el("span", { class: "quiet small" }, t("pkgAllOk")),
+      el("span", { class: "oh" }, el("span", { class: "h3" }, t("tabPackages")), el("span", { class: "quiet small" }, x.isUn("packages") ? t("hUnk") : t("hClean", x.clean, x.total))),
+      segs.length ? el("span", { class: "sbar", role: "img", "aria-label": segs.map((z) => z.l + " " + z.v).join(", ") }, segs.map((z) => { const x = el("span", { class: z.c }); x.style.flexGrow = String(z.v); return x; })) : el("span", { class: "quiet small" }, x.isUn("packages") ? "" : t("pkgAllOk")),
       el("span", { class: "lg" }, segs.map((z) => el("span", null, el("i", { class: z.c }), z.l + " " + z.v))));
     // docker and web server by severity
     const files = [...ctx.docker.files, ...ctx.server.files];
     const ds = el("button", { class: "card ocard", onclick: () => goTab(ctx.docker.issues.length || !ctx.server.issues.length ? "docker" : "server") },
-      el("span", { class: "oh" }, el("span", { class: "h3" }, t("tileDs")), el("span", { class: "quiet small" }, x.ds.length ? t("dockerN", x.ds.length) : files.length ? "✓" : "")),
+      el("span", { class: "oh" }, el("span", { class: "h3" }, t("tileDs")), el("span", { class: "quiet small" }, x.ds.length ? t("dockerN", x.ds.length) : x.isUn("docker", "server") ? t("hUnk") : files.length ? "✓" : "")),
       files.length || x.ds.length ? el("span", { class: "sev3" },
         el("span", { class: "s hi" }, el("b", null, x.high), t("sevHigh")),
         el("span", { class: "s warn" }, el("b", null, x.medium), t("sevModerate")),
         el("span", { class: "s" }, el("b", null, x.low), t("sevLow"))) : null,
-      el("span", { class: "quiet small" }, files.length ? files.slice(0, 3).join(" · ") + (files.length > 3 ? " …" : "") : t("dockerNone")));
+      el("span", { class: "quiet small" }, files.length ? files.slice(0, 3).join(" · ") + (files.length > 3 ? " …" : "") : x.isUn("docker") ? "" : t("dockerNone")));
     // Node.js
     const nd = ctx.nodes.length === 1 ? ctx.nodes[0].n : null, target = nd && (nd.securityFix || nd.latestInLine);
     const node = el("button", { class: "card ocard", onclick: () => goTab("env") },
-      el("span", { class: "oh" }, el("span", { class: "h3" }, "Node.js"), x.nodeNow ? el("span", { class: "chip sev-high" }, t("needNow")) : ctx.nodes.length ? el("span", { class: "chip ok" }, "✓") : null),
+      el("span", { class: "oh" }, el("span", { class: "h3" }, "Node.js"), x.nodeNow ? el("span", { class: "chip sev-high" }, t("needNow")) : x.isUn("node") ? el("span", { class: "chip lvl-unk" }, t("hUnk")) : ctx.nodes.length ? el("span", { class: "chip ok" }, "✓") : null),
       nd ? el("span", { class: "nver" }, nd.version || nd.line || "?", target && nd.version && target !== nd.version ? [el("span", { class: "arr" }, " → "), el("b", null, target)] : null) : null,
-      el("span", { class: "quiet small" }, nd ? [nd.lts ? "LTS " + nd.lts : "", nd.eol ? "EOL " + nd.eol : "", needText("node", nd.need)].filter(Boolean).join(" · ")
+      el("span", { class: "quiet small" }, nd ? [nd.lts ? "LTS " + nd.lts : "", nd.eol ? "EOL " + nd.eol : "", x.isUn("node") && !x.nodeNow ? t("hUnk") : needText("node", nd.need)].filter(Boolean).join(" · ")
         : ctx.nodes.length ? t("nodeN", ctx.nodes.length, ctx.nodes.filter((z) => z.n.need === "now").length) : t("noNode")),
       el("span", { class: "quiet small" }, t("hygiene") + ": " + (ctx.hygBad ? t("hygBad", ctx.hygBad) : t("hygOk"))));
     // last scans
@@ -1488,8 +1528,9 @@
     return el("label", { class: "envmark quiet small" }, t("envMark"), " ", sel);
   }
   const dirOf = (f) => { const i = f.lastIndexOf("/"); return i < 0 ? "" : f.slice(0, i + 1); };
-  function dockerTab(dk, kind) {
+  function dockerTab(dk, kind, unchecked) {
     const srv = kind === "server";
+    if (!dk.issues.length && unchecked) return el("div", { class: "empty" }, t("unFirst"));
     if (!dk.files.length && !dk.issues.length) return el("div", { class: "empty" }, t("dockerNone"));
     const checked = dk.files.length ? el("div", { class: "quiet small" }, t("dockerFiles", dk.files.join(", "))) : null;
     if (!dk.issues.length) return el("div", { class: "card" }, el("div", null, t("dockerOk", dk.files.join(", "))));
@@ -1735,14 +1776,14 @@
     for (const row of rows) {
       if (row.g) { flush(); out.push(gitRow(row.g, first)); first = false; continue; }
       const s = row.s, i = row.i;
-      const d = s.diff, pk = (s.pkgs && s.pkgs.c) || [], changed = d.first || d.new.length || d.fixed.length || d.changed.length || pk.length;
+      const d = s.diff, pk = (s.pkgs && s.pkgs.c) || [], un = s.unchecked || [], changed = d.first || d.new.length || d.fixed.length || d.changed.length || pk.length || un.length;
       if (!changed && i > 0) { same++; continue; }
       flush();
       const head = el("summary", null,
         el("span", { class: "ht" }, fmtTime(s.at)),
         el("span", { class: "chip" + (s.by === "mcp" ? " ai" : "") }, byText(s)),
         el("span", { class: "hc quiet small" }, t("hCounts", urgentOf(s), s.sum.plan || 0, s.sum.malware || 0, (s.docker || 0) + (s.server || 0))),
-        el("span", { class: "hd" }, diffChips(d), pkgChips(s.pkgs)));
+        el("span", { class: "hd" }, un.length ? el("span", { class: "chip lvl-unk", title: t("unHist") }, t("unShort", un.map((a) => t("unA_" + a)).join(", "))) : null, diffChips(d), pkgChips(s.pkgs)));
       const body = [itemList(t("hNewL"), "bad", d.new), itemList(t("hFixedL"), "good", d.fixed), itemList(t("hChangedL"), "warn", d.changed), pkgList(s.pkgs)].filter(Boolean);
       out.push(body.length ? el("details", { class: "hrow", open: first || undefined }, head, el("div", { class: "hbody" }, body))
         : el("div", { class: "hrow flat" }, [...head.childNodes]));
@@ -1764,7 +1805,7 @@
     return body ? el("details", { class: "hrow gitrow", open: open || undefined }, head, el("div", { class: "hbody" }, body))
       : el("div", { class: "hrow flat gitrow" }, [...head.childNodes]);
   }
-  const VERD = { ok: ["vOk", "ok"], caution: ["vCaution", "warn"], block: ["vBlock", "sev-critical"] };
+  const VERD = { ok: ["vOk", "ok"], caution: ["vCaution", "warn"], block: ["vBlock", "sev-critical"], unknown: ["vUnknown", "lvl-unk"] };
   function activity(evs, dir) {
     if (!evs.length) return el("div", { class: "quiet small" }, t("actNone"));
     return el("div", { class: "acts" }, evs.slice(0, 60).map((e) => el("div", { class: "act" + (e.error ? " err" : "") },
@@ -2342,20 +2383,21 @@
     const nodeNow = perProj.filter((r) => r.x.nodeNow).length;
     const dsHigh = x.high;
     const tiles = el("div", { class: "stiles" },
-      card(x.mal.length ? "bad" : "zero", t("tileMal"), x.mal.length, x.mal.length ? [...new Set(x.mal.map((e) => e.f.pkg + " " + e.f.current))].slice(0, 2).join(", ") + " · " + t("inProjects", x.malProj) : t("tileNone")),
-      card(x.urgent ? "hi" : "zero", t("tileNow"), x.urgent, t("tileNowSub", x.n("now_easy"), x.n("now_code")) + (x.urgentProj > x.urgent ? " · " + t("inProjects", x.urgentProj) : "")),
-      card(x.hits ? "code" : "zero", t("tileCode"), x.hits, x.hits ? tn("tileCodeSub", x.pkgsNow) : t("tileNone")),
-      card(dsHigh ? "warn" : "zero", t("dashDs"), dsHigh, t("tileDsSub", x.high, x.medium, x.low)),
-      card(nodeNow ? "hi" : "zero", "Node.js", nodeNow, nodeNow ? t("dashNodeSub", nodeNow) : t("dashNodeOk")),
+      card(x.mal.length ? "bad" : "zero", t("tileMal"), numOr(x, x.mal.length, "packages"), x.mal.length ? [...new Set(x.mal.map((e) => e.f.pkg + " " + e.f.current))].slice(0, 2).join(", ") + " · " + t("inProjects", x.malProj) : t(x.isUn("packages") ? "hUnk" : "tileNone")),
+      card(x.urgent ? "hi" : "zero", t("tileNow"), numOr(x, x.urgent, "packages"), x.isUn("packages") && !x.urgent ? t("hUnk") : t("tileNowSub", x.n("now_easy"), x.n("now_code")) + (x.urgentProj > x.urgent ? " · " + t("inProjects", x.urgentProj) : "")),
+      card(x.hits ? "code" : "zero", t("tileCode"), numOr(x, x.hits, "packages"), x.hits ? tn("tileCodeSub", x.pkgsNow) : t(x.isUn("packages") ? "hUnk" : "tileNone")),
+      card(dsHigh ? "warn" : "zero", t("dashDs"), numOr(x, dsHigh, "docker", "server"), t("tileDsSub", x.high, x.medium, x.low)),
+      card(nodeNow ? "hi" : "zero", "Node.js", numOr(x, nodeNow, "node"), nodeNow ? t("dashNodeSub", nodeNow) : t(x.isUn("node") ? "hUnk" : "dashNodeOk")),
       card(st.newsAlert ? "bad" : st.newsMine ? "hi" : "zero", t("newsTitle"), st.newsMine, st.newsAlert ? t("newsTileKev") : t("newsTileSub", st.newsUnread), () => select(NEWS)));
 
     // 2. how the projects are doing
-    const byLvl = { bad: [], hi: [], warn: [], good: [] };
+    const byLvl = { bad: [], hi: [], unk: [], warn: [], good: [] };
     for (const r of perProj) byLvl[r.lvl].push(r);
-    const bar = el("div", { class: "dbar", role: "img", "aria-label": ["bad", "hi", "warn", "good"].map((l) => t(LVL[l]) + " " + byLvl[l].length).join(", ") },
-      ["bad", "hi", "warn", "good"].filter((l) => byLvl[l].length).map((l) => { const s = el("span", { class: "seg " + l }); s.style.flexGrow = byLvl[l].length; return s; }));
+    const lvls = Object.keys(byLvl).filter((l) => l !== "unk" || byLvl.unk.length); // the unusual state only when it happens
+    const bar = el("div", { class: "dbar", role: "img", "aria-label": lvls.map((l) => t(LVL[l]) + " " + byLvl[l].length).join(", ") },
+      lvls.filter((l) => byLvl[l].length).map((l) => { const s = el("span", { class: "seg " + l }); s.style.flexGrow = byLvl[l].length; return s; }));
     const health = el("div", { class: "card" }, el("div", { class: "h3" }, t("dashHealth")), bar,
-      el("div", { class: "dlegend" }, ["bad", "hi", "warn", "good"].map((l) => el("span", null, el("i", { class: "seg " + l }), t(LVL[l]), " ", el("b", null, byLvl[l].length),
+      el("div", { class: "dlegend" }, lvls.map((l) => el("span", null, el("i", { class: "seg " + l }), t(LVL[l]), " ", el("b", null, byLvl[l].length),
         byLvl[l].length ? el("span", { class: "quiet small" }, " — " + byLvl[l].map((r) => projName(r.p)).slice(0, 3).join(", ") + (byLvl[l].length > 3 ? " …" : "")) : null))));
 
     // 3. where to start: the riskiest findings anywhere
@@ -2372,7 +2414,7 @@
           f.dev ? el("span", { class: "chip envc" }, "dev") : null,
           el("span", { class: "grow quiet small dtitle" }, f.title || ""),
           el("span", { class: "quiet small" }, e.where.map((w) => projName(w.p)).join(", ")));
-      })) : el("div", { class: "empty" }, t("dashNothing")));
+      })) : el("div", { class: "empty" }, t(x.un.length ? "unFirst" : "dashNothing")));
 
     // 4. fix once, everywhere: the same update in several projects
     const shared = ctx.entries.filter((e) => e.where.length > 1 && (e.f.group === "now_easy" || e.f.group === "now_code"));
@@ -2387,7 +2429,7 @@
 
     // 5. every project in one table (sortable)
     const sortKey = state.dsort || "risk";
-    const rank = { bad: 0, hi: 1, warn: 2, good: 3 };
+    const rank = { bad: 0, hi: 1, unk: 2, warn: 3, good: 4 };
     const rows = [...perProj].sort((a, b) => sortKey === "name" ? projName(a.p).localeCompare(projName(b.p))
       : sortKey === "now" ? b.x.urgent - a.x.urgent : sortKey === "ds" ? b.x.ds.length - a.x.ds.length
       : sortKey === "scan" ? String(b.p.report.scannedAt).localeCompare(String(a.p.report.scannedAt))
@@ -2433,10 +2475,10 @@
       el("ul", { class: "why" },
         el("li", null, st.rescanHours ? t("metaAuto", st.rescanHours) : t("metaAutoOff")),
         stale.length ? el("li", { class: "warntext" }, t("dashStale", stale.map(projName).join(", "))) : el("li", null, t("dashFresh")),
-        st.errors && st.errors.length ? el("li", { class: "warntext" }, t("sourcesFailed", st.errors.join(" · "))) : el("li", null, t("dashSourcesOk")),
+        st.errors && st.errors.length ? el("li", { class: "warntext" }, t("sourcesFailed", st.errors.join(" · "))) : x.un.length ? null : el("li", null, t("dashSourcesOk")),
         st.update ? el("li", null, t("updText", st.update.latest, st.version)) : null),
       st.readOnly ? null : slot("*", (h) => [el("div", { class: "h3 sp" }, t("agTitle")), agentList(h.agents.slice(0, 4))]));
-    return el("div", { class: "dash" }, head, envSwitch(), tiles, el("div", { class: "areas two" }, health, sys), sharedCard, top, hist, table);
+    return el("div", { class: "dash" }, head, uncheckedBox(ctx), envSwitch(), tiles, el("div", { class: "areas two" }, health, sys), sharedCard, top, hist, table);
   }
   function folderNodeCard(g, ps) {
     const withNode = ps.filter((p) => p.report.node);
@@ -2445,10 +2487,10 @@
     return el("div", { class: "card" + (bad ? " bad" : "") }, el("div", { class: "h3" }, t("nodeAll")),
       withNode.map((p) => {
         const nd = p.report.node, target = nd.securityFix || nd.latestInLine;
-        return el("div", { class: "q nrow" }, el("span", { class: "dot " + needClass(nd.need) }),
+        return el("div", { class: "q nrow" }, el("span", { class: "dot " + (nodeOpen(p.report) ? "" : needClass(nd.need)) }),
           el("span", { class: "lbl" }, relName(p, g)),
           el("span", { class: "ans" }, "Node " + (nd.version || nd.line || "?") + (target && nd.version && target !== nd.version ? " → " + target : "")),
-          el("span", { class: "quiet small" }, needText("node", nd.need) + (nd.vulns && nd.vulns.length ? " · " + nd.vulns.length + " CVE" : "")));
+          el("span", { class: "quiet small" }, nodeNeed(p.report) + (nd.vulns && nd.vulns.length ? " · " + nd.vulns.length + " CVE" : "")));
       }));
   }
   function folderHygieneCard(g, ps) {
@@ -2577,8 +2619,10 @@
       }
       L.push("");
     }
-    if (!nproj && !hygAll.size) return { text: t("aiNothing"), tasks: 0, projects: 0 };
-    L.push(t("pReport"), t("pReportText"));
+    const un = uncheckedOf(ps);
+    const unL = un.length ? ["## " + t("hUnk"), t("unTitle"), ...un.map((u) => `- ${u.p.name || baseName(u.p.dir)}: ${t("unA_" + u.area)} — ${u.why.join("; ")}`), ""] : [];
+    if (!nproj && !hygAll.size) return { text: un.length ? [t("unFirst"), "", ...unL].join("\n") : t("aiNothing"), tasks: 0, projects: 0 };
+    L.push(...unL, t("pReport"), t("pReportText"));
     return { text: L.join("\n"), tasks, projects: nproj };
   }
   function textModal(title, help, text, stats, filename) {
@@ -3074,7 +3118,7 @@
         target && n.version && target !== n.version ? el("span", { class: "ver" }, el("span", { class: "arr" }, "→"), target) : null,
         n.lts ? el("span", { class: "chip" }, "LTS " + n.lts) : null,
         n.eol ? el("span", { class: "chip" + (n.daysToEol != null && n.daysToEol < 90 ? " sev-high" : "") }, "EOL " + n.eol) : null),
-      el("div", { class: "q" }, el("span", { class: "dot " + needClass(n.need) }), el("span", { class: "lbl" }, t("qNeed")), el("span", { class: "ans" }, needText("node", n.need))),
+      el("div", { class: "q" }, el("span", { class: "dot " + (nodeOpen(p) ? "" : needClass(n.need)) }), el("span", { class: "lbl" }, t("qNeed")), el("span", { class: "ans" }, nodeNeed(p))),
       el("div", { class: "q" }, el("span", { class: "dot " + impClass(n.impact) }), el("span", { class: "lbl" }, t("qImpact")), el("span", { class: "ans" }, impText(n.impact))),
       n.why && n.why.length ? el("ul", { class: "why" }, list(n.why)) : null,
       el("ul", { class: "why" }, (n.sources || []).map((s) => el("li", null, `${s.file}: ${s.value}`))),

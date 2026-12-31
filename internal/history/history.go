@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -57,6 +58,9 @@ type Scan struct {
 	NodeNeed string         `json:"nodeNeed,omitempty"`
 	Items    []Item         `json:"items"`
 	Pkgs     *PkgDiff       `json:"pkgs,omitempty"` // package versions that changed since the scan before
+	// Unchecked are the areas this scan could not check. What the scan before
+	// found there stays in Items: nobody saw it fixed.
+	Unchecked []string `json:"unchecked,omitempty"`
 
 	vers []report.Version // this scan's packages, to compare with the next one
 }
@@ -94,7 +98,7 @@ type Event struct {
 	Project string    `json:"project,omitempty"`
 	Tool    string    `json:"tool"`
 	Target  string    `json:"target,omitempty"`  // e.g. lodahs@1.0.0
-	Verdict string    `json:"verdict,omitempty"` // ok | caution | block (check_package)
+	Verdict string    `json:"verdict,omitempty"` // ok | caution | block | unknown (check_package)
 	Note    string    `json:"note,omitempty"`
 	Error   bool      `json:"error,omitempty"`
 }
@@ -107,6 +111,9 @@ func FromProject(p *report.Project, by, agent, lock string) Scan {
 	}
 	if p.Node != nil {
 		s.Node, s.NodeNeed = p.Node.Version, string(p.Node.Need)
+	}
+	for _, u := range p.Unchecked {
+		s.Unchecked = append(s.Unchecked, u.Area)
 	}
 	for _, f := range p.Findings {
 		if f.Group == report.GroupOK || f.Group == report.GroupOptional && f.Kind == "update" {
@@ -122,6 +129,61 @@ func FromProject(p *report.Project, by, agent, lock string) Scan {
 	}
 	sort.Slice(s.Items, func(i, j int) bool { return s.Items[i].Key < s.Items[j].Key })
 	return s
+}
+
+// areaOf is the area of the project an item was found in.
+func areaOf(it Item) string {
+	if it.Kind == report.AreaDocker || it.Kind == report.AreaServer {
+		return it.Kind
+	}
+	return report.AreaPackages
+}
+
+// finding is the part of a package finding the counters need.
+func (it Item) finding() report.Finding {
+	return report.Finding{Kind: it.Kind, Group: report.Group(it.Group), Severity: it.Sev}
+}
+
+// keepOpen carries what prev found in the areas s could not check over to s:
+// nobody saw it fixed. The next scan that can check decides.
+func (s *Scan) keepOpen(prev *Scan) {
+	unchecked := func(area string) bool { return slices.Contains(s.Unchecked, area) }
+	have := map[string]bool{}
+	for _, it := range s.Items {
+		have[it.Key] = true
+	}
+	kept := map[string]bool{} // package versions carried over
+	var carry []Item
+	for _, it := range prev.Items {
+		area := areaOf(it)
+		if have[it.Key] || !unchecked(area) {
+			continue
+		}
+		carry = append(carry, it)
+		switch area {
+		case report.AreaDocker:
+			s.Docker++
+		case report.AreaServer:
+			s.Server++
+		default:
+			kept[it.Pkg+"@"+it.Ver] = true
+			s.Summary.Count(it.finding(), 1)
+		}
+	}
+	// without the vulnerability databases a vulnerable package only looks
+	// outdated; that is the same problem, not a new one
+	s.Items = slices.DeleteFunc(s.Items, func(it Item) bool {
+		same := areaOf(it) == report.AreaPackages && kept[it.Pkg+"@"+it.Ver]
+		if same {
+			s.Summary.Count(it.finding(), -1)
+		}
+		return same
+	})
+	s.Items = append(s.Items, carry...)
+	sort.Slice(s.Items, func(i, j int) bool { return s.Items[i].Key < s.Items[j].Key })
+	if unchecked(report.AreaNode) && (s.Node == "" || s.Node == prev.Node) {
+		s.Node, s.NodeNeed = prev.Node, prev.NodeNeed
+	}
 }
 
 // Compare tells what changed from prev to cur (prev nil: first scan).
@@ -198,6 +260,11 @@ func (l *Log) AddScan(project string, s Scan) error {
 		if b, err := json.Marshal(s.vers); err == nil {
 			_ = os.WriteFile(vp+".tmp", b, 0o600)
 			_ = os.Rename(vp+".tmp", vp)
+		}
+	}
+	if len(s.Unchecked) > 0 {
+		if old := readLines[Scan](p); len(old) > 0 {
+			s.keepOpen(&old[len(old)-1])
 		}
 	}
 	if err := appendLine(p, s); err != nil {

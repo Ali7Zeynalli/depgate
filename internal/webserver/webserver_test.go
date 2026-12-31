@@ -250,7 +250,10 @@ func TestVersions(t *testing.T) {
 		{File: "docker-compose.yml", Line: 14, Service: "edge", Ref: "caddy:2.9"},
 		{File: "docker-compose.yml", Line: 18, Service: "x", Ref: "nginx:stable-alpine"},
 	}
-	is := Versions(context.Background(), f, refs, time.Now())
+	is, missed := Versions(context.Background(), f, refs, time.Now())
+	if len(missed) > 0 {
+		t.Errorf("every source answers, but not checked: %v", missed)
+	}
 	byLine := map[int]report.DockerIssue{}
 	for _, i := range is {
 		byLine[i.Line] = i

@@ -1,0 +1,30 @@
+# Active context
+
+## Son Sessiya
+
+## 2026-12-31 — BUG FIX: mənbə cavab verməyəndə "təmiz" deyilirdi
+
+- **Tapşırıq:** "yoxlanmadı" ilə "təmizdir" fərqləndirilsin (`--ci`, `check_package`, `complete_task`, tarixçə, UI); sonra Go versiyası yenilənsin.
+- **Branch:** `fix/unchecked-is-not-clean`
+- **Nəticə:** düzəliş bitib, testlər əvvəl düşən (red), sonra keçən (green) vəziyyətdə görülüb.
+- **Kök səbəb:** mənbə xətaları yalnız `errors` siyahısına düşürdü və ya udulurdu; hökm verən yerlər isə təkcə tapıntılara baxırdı. Tapıntı yoxdursa, "təmiz" sayılırdı.
+
+## Son Dəyişikliklər
+
+| Tarix | Dəyişiklik | Fayllar | Səbəb |
+|---|---|---|---|
+| 2026-12-31 | Hesabatda yeni `unchecked` siyahısı: `packages`, `node`, `docker`, `server`, `setup`. Əvvəl: belə məlumat yox idi | `internal/report/report.go:128`, `internal/scan/scan.go:105` | Hökm verən hər yer eyni mənbədən bilsin |
+| 2026-12-31 | Mənbə xətaları qaytarılır. Əvvəl: `images.Check`, `webserver.Versions` və `sources.Node` onları udurdu | `internal/images/images.go`, `internal/webserver/versions.go`, `internal/sources/node.go`, `internal/decide/decide.go` | Səbəb görünsün |
+| 2026-12-31 | `--ci`: paketlər yoxlanmayıbsa exit 2. Əvvəl: 0 | `main.go:497` | CI yalandan yaşıl olurdu |
+| 2026-12-31 | `check_package`: `UNKNOWN`, versiya təklif olunmur. Əvvəl: `OK` | `internal/decide/check.go:179` | Agent yoxlanmamış paketi quraşdırırdı |
+| 2026-12-31 | `complete_task`: `NOT VERIFIED`, tapşırıq açıq qalır. Əvvəl: `VERIFIED` | `internal/mcp/work.go:348` | Yoxlama olmadan təsdiq verilirdi |
+| 2026-12-31 | Tarixçə əvvəlki tapıntıları açıq saxlayır. Əvvəl: "düzəldi" yazırdı | `internal/history/history.go:149` | Statistika və qrafiklər yalan olurdu |
+| 2026-12-31 | UI: "Tam yoxlanmadı" vəziyyəti və səbəb qutusu. Əvvəl: "Qaydasındadır" | `internal/web/ui/app.js:1242`, `internal/web/ui/style.css` | İstifadəçi yalan sakitlik görürdü |
+
+## Növbəti sessiya
+
+- ⚠️ **nginx zəiflikləri artıq heç tapılmır** (`internal/sources/nginx.go:64`). nginx.org səhifədən `Severity:` sətirlərini çıxarıb (2026-12-31: 0 `Severity`, 85 `Vulnerable:` sətri), parser isə hər qeydi məhz `Severity:` ilə tanıyır. Risk: nginx image-i olan layihədə real boşluq görünmür; indi ən azı "yoxlanmadı" yazılır.
+- Yarımçıq skan sonuncu tam hesabatın üstünə yazılır, növbəti avtomatik skan isə adi intervalı gözləyir (standart 12 saat). Mənbə cavab verməyəndə tez təkrar cəhd faydalı olar.
+- npm registry-də ayrı-ayrı versiya sorğusu 404-dən başqa xəta ilə bitəndə "npm bu versiyanı götürüb" yoxlaması həmin paket üçün səssiz ötürülür (`internal/decide/decide.go`, bölmə 2c). Registry tam susanda npm advisories də susur və paketlər "yoxlanmadı" olur; boşluq yalnız qismən nasazlıqdadır.
+- Mobil enində (390px) yuxarıdakı mənbə xətası banner-i uzun URL-ə görə səhifəni üfüqi daşdırır (`.banner`, `internal/web/ui/style.css`). Panelin "Sistem" kartında da eynidir.
+- UI üçün avtomatik test yoxdur; bu sessiyada brauzerdə əl ilə yoxlanıb.

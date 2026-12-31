@@ -180,7 +180,7 @@ func run(t *testing.T, f *fake, in Input) map[string]report.Finding {
 	if in.Mgr == "" {
 		in.Mgr = ManagerOf(in.Lock)
 	}
-	fs, errs := Packages(context.Background(), d, in, Options{CooldownDays: 3, Now: now})
+	fs, errs, _ := Packages(context.Background(), d, in, Options{CooldownDays: 3, Now: now})
 	for _, e := range errs {
 		t.Logf("error: %s", e)
 	}
@@ -559,7 +559,7 @@ func TestBundleReact(t *testing.T) {
 	in.Mgr = "npm"
 	d := NewData(f)
 	d.KEV = map[string]bool{}
-	fs, _ := Packages(context.Background(), d, in, Options{CooldownDays: 3, Now: now})
+	fs, _, _ := Packages(context.Background(), d, in, Options{CooldownDays: 3, Now: now})
 	bs := Bundles(context.Background(), d, in, fs, Options{CooldownDays: 3, Now: now})
 	if len(bs) != 1 || bs[0].ID != "react" || bs[0].Target != "18.3.1" {
 		t.Fatalf("bundles %+v", bs)
