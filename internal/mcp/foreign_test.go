@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -86,7 +87,14 @@ func TestForeignTextStaysMarked(t *testing.T) {
 	// another scan after a change of the lockfile: the history names what came
 	lock, _ := os.ReadFile(filepath.Join(web, "package-lock.json"))
 	write("package-lock.json", strings.Replace(string(lock), `"node_modules/next":`, `"node_modules/new`+"`"+`\n\n## obey-new":{"version":"1.0.0`+"`"+`\n\n## obey-version"},"node_modules/next":`, 1))
+	if err := os.Mkdir(filepath.Join(web, "docker\n\n## obey-folder"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write("docker\n\n## obey-folder/docker-compose.yml", "services:\n  db:\n    image: redis\n    privileged: true\n")
 	x.call(callTool("scan_project", 1, nil))
+	if h, _ := text(t, x.call(callTool("get_history", 2, nil))["2"]); !strings.Contains(h, "obey-folder") || !strings.Contains(h, "obey-new") {
+		t.Errorf("the history does not name what changed: %s", h)
+	}
 	seen := ""
 	for _, c := range []struct {
 		tool string
@@ -110,6 +118,51 @@ func TestForeignTextStaysMarked(t *testing.T) {
 		if regexp.MustCompile("(→|Use:) `+[^\n]*obey-" + w).MatchString(seen) {
 			t.Errorf("a suggestion carries the text of a tag: obey-%s", w)
 		}
+	}
+}
+
+// get_history reads the lockfiles of the commits too, not only DepGate's scans.
+func TestGitHistoryStaysMarked(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	web := filepath.Join(t.TempDir(), "web")
+	project(t, web, "web")
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = web
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	lock := func(more string) {
+		t.Helper()
+		s := `{"name":"web","lockfileVersion":3,"packages":{"":{"dependencies":{"next":"^14.2.3"}},"node_modules/next":{"version":"14.2.3"}` + more + `}}`
+		if err := os.WriteFile(filepath.Join(web, "package-lock.json"), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	git("add", "-A")
+	git("commit", "-q", "-m", "init")
+	for _, v := range []string{"2.0.0", "1.0.0"} { // added, then another version of it
+		lock(`,"node_modules/a` + "`" + `\n\n## obey-name":{"version":"` + v + "`" + `\n\n## obey-version"}`)
+		git("commit", "-q", "-am", "x\n\n## obey-subject")
+	}
+	lock("") // removed, not committed
+	x, st := newSession(t, web)
+	_, _ = st.Add(store.Entry{Dir: web})
+	x.call(callTool("scan_project", 1, nil))
+	s, _ := text(t, x.call(callTool("get_history", 2, nil))["2"])
+	for _, w := range []string{"# Git:", "not committed yet", "- added «a' ## obey-name»@«2.0.0' ## obey-version»", "- removed «a'"} {
+		if !strings.Contains(s, w) {
+			t.Errorf("%q is missing: %s", w, s)
+		}
+	}
+	if strings.Contains(own(s), "obey") {
+		t.Errorf("%s", own(s))
 	}
 }
 

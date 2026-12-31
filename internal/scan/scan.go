@@ -135,7 +135,7 @@ func One(ctx context.Context, d *decide.Data, dir string, opt Options) report.Pr
 	if !lr.Approximate { // versions guessed from package.json ranges would show changes that never happened
 		p.Versions = make([]report.Version, 0, len(lr.Packages))
 		for _, x := range lr.Packages {
-			p.Versions = append(p.Versions, report.Version{Name: report.Name(x.Name), Version: report.Name(x.Version), Direct: x.Direct, Dev: x.Dev})
+			p.Versions = append(p.Versions, report.Version{Name: x.Name, Version: x.Version, Direct: x.Direct, Dev: x.Dev})
 		}
 	}
 

@@ -183,7 +183,8 @@ func runHistory(ctx context.Context, s *Server, args map[string]any) (string, er
 	return b.String(), nil
 }
 
-// writePkgs lists the package versions that changed in a scan (direct ones first).
+// writePkgs lists the package versions that changed in a scan or a commit (direct
+// ones first). Names and versions are what a lockfile says, so they are marked here.
 func writePkgs(b *strings.Builder, p *history.PkgDiff) {
 	if p == nil || len(p.Changes) == 0 {
 		return
@@ -199,6 +200,7 @@ func writePkgs(b *strings.Builder, p *history.PkgDiff) {
 		if c.Direct {
 			where = "direct"
 		}
+		c.Name, c.From, c.To = report.Name(c.Name), report.Name(c.From), report.Name(c.To)
 		switch c.Kind {
 		case "add":
 			fmt.Fprintf(b, "- added %s@%s (%s)\n", c.Name, c.To, where)
@@ -234,7 +236,7 @@ func sevOf(it history.Item) string {
 
 func spec(it history.Item) string {
 	if it.Ver == "" {
-		return it.Pkg
+		return report.Name(it.Pkg) // a package or a file
 	}
-	return it.Pkg + "@" + it.Ver
+	return report.Name(it.Pkg) + "@" + report.Name(it.Ver)
 }
