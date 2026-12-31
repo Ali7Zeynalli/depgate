@@ -4,8 +4,8 @@
 
 ## 2026-12-31 — BUG FIX: "yoxlanmadı" ≠ "təmizdir", nginx siyahısı, prompt injection
 
-- **Tapşırıq:** "yoxlanmadı" ilə "təmizdir" fərqləndirilsin (`--ci`, `check_package`, `complete_task`, tarixçə, UI); sonra Go versiyası yenilənsin; nginx siyahısı və AI prompt-larındakı işarəsiz kənar mətn düzəldilsin.
-- **Branch:** `fix/unchecked-is-not-clean`
+- **Tapşırıq:** "yoxlanmadı" ilə "təmizdir" fərqləndirilsin (`--ci`, `check_package`, `complete_task`, tarixçə, UI); sonra Go versiyası yenilənsin; nginx siyahısı və AI prompt-larındakı işarəsiz kənar mətn düzəldilsin; qalan problemlər də düzəldilib `main`-ə merge olunsun.
+- **Branch:** `fix/unchecked-is-not-clean`, lokal `main`-ə merge olunub (push istifadəçidədir)
 - **Nəticə:** düzəliş bitib, testlər əvvəl düşən (red), sonra keçən (green) vəziyyətdə görülüb.
 - **Kök səbəb:** mənbə xətaları yalnız `errors` siyahısına düşürdü və ya udulurdu; hökm verən yerlər isə təkcə tapıntılara baxırdı. Tapıntı yoxdursa, "təmiz" sayılırdı.
 
@@ -25,11 +25,13 @@
 | 2026-12-31 | Ciddiliyi yazılmayan nginx qeydi `medium` sayılır. Əvvəl: `low` olardı və siyahıdan düşərdi | `internal/webserver/versions.go:113` | `sources.SeverityLevel`-dəki qayda ilə eyni: naməlum gizlədilmir |
 | 2026-12-31 | Paket müəllifinin və advisory yazanın mətni tapıntıya artıq «…» ilə yazılır: `deprecated`, repo linki, nginx/Caddy advisory başlığı; `check_package`-də `engines.node` də. Əvvəl: xam mətn; repo linkindəki sətir sonu agentin planına başlıq sala bilirdi | `internal/report/report.go:438`, `internal/decide/check.go:176`, `internal/decide/update.go:34`, `internal/decide/vuln.go:560`, `internal/webserver/versions.go`, `internal/mcp/tools.go:709` | Prompt injection; mənbədə işarələnir ki, MCP, UI və CLI eyni mətni alsın |
 | 2026-12-31 | UI-nın AI prompt-unda advisory başlığı, paket təsviri, release qeydləri və Node.js advisory başlığı «…» ilə yazılır, 7-ci qayda işarəni izah edir. Əvvəl: xam mətn, sətir sonu prompt-a yeni başlıq salırdı | `internal/web/ui/app.js:197`, `internal/web/ui/app.js:2519` (`asData`) | Prompt injection |
+| 2026-12-31 | npm-in cavab vermədiyi versiya sayılır və paketlər "yoxlanmadı" olur. Əvvəl: 404-dən başqa xəta səssiz ötürülürdü | `internal/decide/decide.go:244` | "npm bu versiyanı götürüb" zərərli paketin ilk əlamətidir |
+| 2026-12-31 | nginx boşluqlarının ciddiliyi cve.org qeydindən oxunur, ən ciddilər öndədir. Əvvəl: hamısı `medium`. `nginx:1.25.3`: `medium` → `high`. Bal yoxdursa `medium`; cve.org susanda tapıntının mətnində yazılır | `internal/sources/cve.go:19`, `internal/webserver/versions.go:236` | nginx.org ciddilik yazmır; 84 CVE-dən 61-nin balı cve.org-dadır (qalanı köhnədir) |
+| 2026-12-31 | Yarımçıq skan 15 dəqiqədən sonra təkrarlanır, hər uğursuzluqda gözləmə ikiqat artır (hədd: seçilmiş interval). Başqa DepGate versiyasının hesabatı dərhal yenilənir (yeni sahə `projects[].tool`). Əvvəl: hər ikisi tam interval gözləyirdi | `internal/app/auto.go:72`, `internal/report/report.go` | Mənbə qayıdanda nəticə tez tamamlansın; pozuq lockfile sonsuz skan yaratmasın |
+| 2026-12-31 | npm hesab adları «…» ilə yazılır | `internal/decide/vuln.go:557` | Prompt injection |
+| 2026-12-31 | Mənbə xətası banner-i və "Sistem" kartı uzun URL-i sındırır. Əvvəl: 390px ekranda səhifə 1177px idi, indi sığır | `internal/web/ui/style.css:455` | Mobil |
+| 2026-12-31 | UI üçün avtomatik test: `app.js` Node.js-də, saxta DOM üzərində işləyir (4 test). Əvvəl: yox idi | `internal/web/ui_test.go`, `internal/web/testdata/ui_test.mjs` | UI səhvləri `go test`-də görünsün |
 
 ## Növbəti sessiya
 
-- Yarımçıq skan sonuncu tam hesabatın üstünə yazılır, növbəti avtomatik skan isə adi intervalı gözləyir (standart 12 saat). Mənbə cavab verməyəndə tez təkrar cəhd faydalı olar.
-- npm registry-də ayrı-ayrı versiya sorğusu 404-dən başqa xəta ilə bitəndə "npm bu versiyanı götürüb" yoxlaması həmin paket üçün səssiz ötürülür (`internal/decide/decide.go`, bölmə 2c). Registry tam susanda npm advisories də susur və paketlər "yoxlanmadı" olur; boşluq yalnız qismən nasazlıqdadır.
-- Mobil enində (390px) yuxarıdakı mənbə xətası banner-i uzun URL-ə görə səhifəni üfüqi daşdırır (`.banner`, `internal/web/ui/style.css`). Panelin "Sistem" kartında da eynidir.
-- nginx.org ciddilik yazmadığı üçün bütün nginx boşluqları `medium` görünür, ciddi olan da. OSV bəzi CVE-lərin ciddiliyini verir (2026-12-31: 5 CVE-dən 4-ü tapıldı, ən yenisi yox; 2-si yalnız CVSS v4, onu DepGate hesablamır).
-- UI üçün avtomatik test yoxdur; bu sessiyada brauzerdə əl ilə yoxlanıb.
+- UI testi mətnləri və məntiqi yoxlayır, səhifənin düzülüşünü (mobil en, rənglər) yox: onlar brauzerdə əl ilə yoxlanıb.
