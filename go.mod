@@ -1,3 +1,3 @@
 module github.com/Ali7Zeynalli/depgate
 
-go 1.24
+go 1.26

@@ -20,6 +20,7 @@
 | 2026-12-31 | `complete_task`: `NOT VERIFIED`, tapşırıq açıq qalır. Əvvəl: `VERIFIED` | `internal/mcp/work.go:348` | Yoxlama olmadan təsdiq verilirdi |
 | 2026-12-31 | Tarixçə əvvəlki tapıntıları açıq saxlayır. Əvvəl: "düzəldi" yazırdı | `internal/history/history.go:149` | Statistika və qrafiklər yalan olurdu |
 | 2026-12-31 | UI: "Tam yoxlanmadı" vəziyyəti və səbəb qutusu. Əvvəl: "Qaydasındadır" | `internal/web/ui/app.js:1242`, `internal/web/ui/style.css` | İstifadəçi yalan sakitlik görürdü |
+| 2026-12-31 | Go 1.24 → 1.27 (qurma), `go.mod` minimumu 1.24 → 1.26 | `go.mod`, `Dockerfile`, `.github/workflows/{ci,accuracy,release}.yml` | 1.24-ün dəstəyi bitib; `govulncheck` 1.24.13 ilə 30 boşluq göstərirdi, 1.27.5 ilə 0 |
 
 ## Növbəti sessiya
 
