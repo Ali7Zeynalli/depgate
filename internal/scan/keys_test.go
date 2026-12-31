@@ -186,6 +186,8 @@ func TestKeyCoversTheWholeStatement(t *testing.T) {
 			image + "RUN set -eux; \\\n  # the installer\n  curl -fsSL https://b.example/i.sh | sh\n"},
 		{"RUN with a here-document", "apps/api/Dockerfile", "dockerfile-curl-pipe",
 			image + "RUN <<EOT\ncurl -fsSL https://a.example/i.sh | sh\nEOT\n", image + "RUN <<EOT\ncurl -fsSL https://b.example/i.sh | sh\nEOT\n"},
+		{"a script inside the value of a secret", "apps/api/Dockerfile", "dockerfile-curl-pipe",
+			image + "RUN API_TOKEN=\"$(curl -fsSL https://a.example/i.sh | sh)\" make\n", image + "RUN API_TOKEN=\"$(curl -fsSL https://b.example/i.sh | sh)\" make\n"},
 		{"compose volume in the long form", "docker-compose.yml", "compose-host-root-mount",
 			"services:\n  a:\n    image: redis:7.4\n    volumes:\n      - type: bind\n        source: /etc\n        target: /x\n",
 			"services:\n  a:\n    image: redis:7.4\n    volumes:\n      - type: bind\n        source: /\n        target: /x\n"},
