@@ -21,10 +21,11 @@
 | 2026-12-31 | Tarixçə əvvəlki tapıntıları açıq saxlayır. Əvvəl: "düzəldi" yazırdı | `internal/history/history.go:149` | Statistika və qrafiklər yalan olurdu |
 | 2026-12-31 | UI: "Tam yoxlanmadı" vəziyyəti və səbəb qutusu. Əvvəl: "Qaydasındadır" | `internal/web/ui/app.js:1242`, `internal/web/ui/style.css` | İstifadəçi yalan sakitlik görürdü |
 | 2026-12-31 | Go 1.24 → 1.27 (qurma), `go.mod` minimumu 1.24 → 1.26 | `go.mod`, `Dockerfile`, `.github/workflows/{ci,accuracy,release}.yml` | 1.24-ün dəstəyi bitib; `govulncheck` 1.24.13 ilə 30 boşluq göstərirdi, 1.27.5 ilə 0 |
+| 2026-12-31 | nginx siyahısı `<li>` qeydləri ilə oxunur, sətir adına görə tanınır. Əvvəl: hər qeyd `Severity:` sətri ilə tapılırdı. Canlı səhifə: 85 qeyddən 0 → 80 (4 `nginx/Windows`, 1 `all` qəsdən kənarda); `nginx:1.25.3` üçün 0 → 45 zəiflik | `internal/sources/nginx.go:54` | nginx.org `Severity:` sətirlərini çıxarıb |
+| 2026-12-31 | Ciddiliyi yazılmayan nginx qeydi `medium` sayılır. Əvvəl: `low` olardı və siyahıdan düşərdi | `internal/webserver/versions.go:113` | `sources.SeverityLevel`-dəki qayda ilə eyni: naməlum gizlədilmir |
 
 ## Növbəti sessiya
 
-- ⚠️ **nginx zəiflikləri artıq heç tapılmır** (`internal/sources/nginx.go:64`). nginx.org səhifədən `Severity:` sətirlərini çıxarıb (2026-12-31: 0 `Severity`, 85 `Vulnerable:` sətri), parser isə hər qeydi məhz `Severity:` ilə tanıyır. Risk: nginx image-i olan layihədə real boşluq görünmür; indi ən azı "yoxlanmadı" yazılır.
 - Yarımçıq skan sonuncu tam hesabatın üstünə yazılır, növbəti avtomatik skan isə adi intervalı gözləyir (standart 12 saat). Mənbə cavab verməyəndə tez təkrar cəhd faydalı olar.
 - npm registry-də ayrı-ayrı versiya sorğusu 404-dən başqa xəta ilə bitəndə "npm bu versiyanı götürüb" yoxlaması həmin paket üçün səssiz ötürülür (`internal/decide/decide.go`, bölmə 2c). Registry tam susanda npm advisories də susur və paketlər "yoxlanmadı" olur; boşluq yalnız qismən nasazlıqdadır.
 - Mobil enində (390px) yuxarıdakı mənbə xətası banner-i uzun URL-ə görə səhifəni üfüqi daşdırır (`.banner`, `internal/web/ui/style.css`). Panelin "Sistem" kartında da eynidir.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -272,6 +273,24 @@ func TestVersions(t *testing.T) {
 	}
 	if _, ok := byLine[18]; ok {
 		t.Errorf("floating tags are not checked: %+v", byLine[18])
+	}
+}
+
+// nginx.org no longer says how severe an advisory is: that is not "low",
+// which would drop it from the checklist and from the AI's plan.
+func TestNginxVersionWithoutSeverity(t *testing.T) {
+	f := sourcestest.New(time.Now())
+	f.NginxHTML = regexp.MustCompile(`Severity: (<b>)?\w+(</b>)?<br>`).ReplaceAllString(sources_nginxPage, "")
+	is, missed := Versions(context.Background(), f, []docker.ImageRef{{File: "Dockerfile", Line: 1, Ref: "nginx:1.25.3-alpine"}}, time.Now())
+	if len(is) != 1 || len(missed) > 0 {
+		t.Fatalf("issues %+v, not checked %v", is, missed)
+	}
+	i := is[0]
+	if i.Rule != "nginx-vulnerable" || i.Severity != "medium" || i.Fix != "nginx:1.30.4-alpine" || !strings.Contains(i.Title.En, "3 known") {
+		t.Errorf("got %+v", i)
+	}
+	if strings.Contains(i.Detail.En, "()") || !strings.Contains(i.Detail.En, "CVE-2026-42533 — Buffer overflow") {
+		t.Errorf("detail: %s", i.Detail.En)
 	}
 }
 

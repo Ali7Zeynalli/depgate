@@ -13,6 +13,7 @@ Releases up to 0.23.0 are described on the [releases page](https://github.com/Al
   - The history keeps the earlier findings open (they were counted as fixed).
   - The UI shows **Not fully checked** with the area and the reason (it was "All good"); the other MCP tools say it too.
 - The JSON report has a new field `projects[].unchecked` (`area`, `why`).
+- Known vulnerabilities of nginx images are found again: nginx.org dropped the "Severity" lines from its advisory page, and DepGate then read no entry at all. An advisory without a severity counts as **medium**.
 
 ### Security
 

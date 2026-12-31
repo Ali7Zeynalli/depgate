@@ -107,15 +107,18 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 			sev := "low"
 			var lines []string
 			for _, a := range hit {
-				s := map[string]string{"major": "high", "high": "high", "medium": "medium"}[a.Severity]
-				if s == "" {
+				s, note := map[string]string{"major": "high", "high": "high", "medium": "medium"}[a.Severity], " ("+a.Severity+")"
+				switch {
+				case a.Severity == "":
+					s, note = "medium", "" // unknown: assume medium rather than hide it
+				case s == "":
 					s = "low"
 				}
 				if rank(s) > rank(sev) {
 					sev = s
 				}
 				if len(lines) < 5 {
-					lines = append(lines, strings.Join(a.CVEs, "/")+" ("+a.Severity+") — "+a.Title)
+					lines = append(lines, strings.Join(a.CVEs, "/")+note+" — "+a.Title)
 				}
 			}
 			if len(hit) > len(lines) {

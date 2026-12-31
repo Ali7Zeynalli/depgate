@@ -17,7 +17,7 @@ const NginxAdvisoriesURL = "https://nginx.org/en/security_advisories.html"
 // NginxAdvisory is one entry of nginx.org/en/security_advisories.html.
 type NginxAdvisory struct {
 	Title    string
-	Severity string      // low | medium | major (as nginx writes it)
+	Severity string      // low | medium | major (as nginx writes it), "" when it does not say
 	CVEs     []string    // CVE ids
 	Link     string      // advisory page
 	Vuln     [][2]string // inclusive ranges "a-b" (b may equal a)
@@ -40,72 +40,67 @@ func NginxAdvisories(ctx context.Context, f Fetcher) ([]NginxAdvisory, error) {
 var (
 	reTag     = regexp.MustCompile(`(?s)<[^>]*>`)
 	reBreak   = regexp.MustCompile(`(?i)<\s*(br|/p|p|li|/li|tr|/tr|/td|td)\b[^>]*>`)
+	reItem    = regexp.MustCompile(`(?i)<li\b[^>]*>`)
 	reHref    = regexp.MustCompile(`(?i)<a[^>]+href="([^"]+)"[^>]*>\s*Advisory\s*</a>`)
 	reCVE     = regexp.MustCompile(`CVE-\d{4}-\d{4,}`)
 	reVersion = regexp.MustCompile(`^\d+(\.\d+){1,3}$`)
 )
 
-// ParseNginxAdvisories reads the advisory page. It works on the text of the
-// page (tags removed, line breaks kept), so small markup changes do not break it:
-// every advisory is "title / Severity: … / Advisory / CVE-… / Not vulnerable: … / Vulnerable: …".
+// ParseNginxAdvisories reads the advisory page: every advisory is a list item
+// with the lines "title / Advisory / CVE-… / Not vulnerable: … / Vulnerable: …".
+// A line is known by how it starts, not by its place, and lines it does not
+// know are skipped: nginx.org had a "Severity: …" line and dropped it in 2026.
+// Entries without a version range ("all", "nginx/Windows …") are left out.
 func ParseNginxAdvisories(page string) []NginxAdvisory {
-	links := reHref.FindAllStringSubmatch(page, -1)
-	text := reBreak.ReplaceAllString(page, "\n")
-	text = reTag.ReplaceAllString(text, "")
-	var lines []string
-	for _, l := range strings.Split(html.UnescapeString(text), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			lines = append(lines, l)
-		}
-	}
 	var out []NginxAdvisory
-	li := 0
-	for i := 0; i < len(lines); i++ {
-		if !strings.HasPrefix(lines[i], "Severity:") || i == 0 {
-			continue
-		}
-		a := NginxAdvisory{Title: lines[i-1], Severity: strings.ToLower(strings.TrimSpace(strings.TrimPrefix(lines[i], "Severity:")))}
-		j := i + 1
-		for ; j < len(lines) && j < i+12; j++ {
-			l := lines[j]
-			switch {
-			case strings.HasPrefix(l, "Severity:"):
-				j = len(lines) // next advisory without a Vulnerable line: stop
-			case l == "Advisory":
-				if li < len(links) {
-					a.Link = html.UnescapeString(links[li][1])
-					li++
-				}
-			case strings.HasPrefix(l, "Not vulnerable:"):
-				for _, p := range strings.Split(strings.TrimPrefix(l, "Not vulnerable:"), ",") {
-					p = strings.TrimSuffix(strings.TrimSpace(p), "+")
-					if reVersion.MatchString(p) {
-						a.Safe = append(a.Safe, p)
-					}
-				}
-			case strings.HasPrefix(l, "Vulnerable:"):
-				for _, p := range strings.Split(strings.TrimPrefix(l, "Vulnerable:"), ",") {
-					p = strings.TrimSpace(p)
-					lo, hi, ok := strings.Cut(p, "-")
-					if !ok {
-						hi = lo
-					}
-					if reVersion.MatchString(strings.TrimSpace(lo)) && reVersion.MatchString(strings.TrimSpace(hi)) {
-						a.Vuln = append(a.Vuln, [2]string{strings.TrimSpace(lo), strings.TrimSpace(hi)})
-					}
-				}
-				j = len(lines)
-			default:
-				for _, c := range reCVE.FindAllString(l, -1) {
-					a.CVEs = append(a.CVEs, c)
-				}
-			}
-		}
-		if len(a.Vuln) > 0 {
+	for _, item := range reItem.Split(page, -1)[1:] {
+		if a := parseNginxAdvisory(item); len(a.Vuln) > 0 {
 			out = append(out, a)
 		}
 	}
 	return out
+}
+
+func parseNginxAdvisory(item string) (a NginxAdvisory) {
+	if m := reHref.FindStringSubmatch(item); m != nil {
+		a.Link = html.UnescapeString(m[1])
+	}
+	text := reTag.ReplaceAllString(reBreak.ReplaceAllString(item, "\n"), "")
+	for _, l := range strings.Split(html.UnescapeString(text), "\n") {
+		l = strings.TrimSpace(l)
+		if l == "" {
+			continue
+		}
+		if a.Title == "" {
+			a.Title = l
+			continue
+		}
+		if s, ok := strings.CutPrefix(l, "Severity:"); ok {
+			a.Severity = strings.ToLower(strings.TrimSpace(s))
+		} else if s, ok := strings.CutPrefix(l, "Not vulnerable:"); ok {
+			for _, p := range strings.Split(s, ",") {
+				p = strings.TrimSuffix(strings.TrimSpace(p), "+")
+				if reVersion.MatchString(p) {
+					a.Safe = append(a.Safe, p)
+				}
+			}
+		} else if s, ok := strings.CutPrefix(l, "Vulnerable:"); ok {
+			for _, p := range strings.Split(s, ",") {
+				lo, hi, ok := strings.Cut(strings.TrimSpace(p), "-")
+				if !ok {
+					hi = lo
+				}
+				lo, hi = strings.TrimSpace(lo), strings.TrimSpace(hi)
+				if reVersion.MatchString(lo) && reVersion.MatchString(hi) {
+					a.Vuln = append(a.Vuln, [2]string{lo, hi})
+				}
+			}
+			return a // the last line; only patch links and the rest of the page follow
+		} else {
+			a.CVEs = append(a.CVEs, reCVE.FindAllString(l, -1)...)
+		}
+	}
+	return a
 }
 
 // Affects reports whether nginx version v (e.g. "1.25.3") is vulnerable.
