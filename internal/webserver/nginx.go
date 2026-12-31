@@ -343,7 +343,7 @@ func checkServer(f ngxFile, srv *directive, httpHeaders map[string]bool, snippet
 			miss = append(miss, "Referrer-Policy")
 		}
 		if len(miss) > 0 {
-			out = append(out, report.DockerIssue{File: f.rel, Line: srv.Line, Rule: "nginx-missing-headers", Severity: "low",
+			out = append(out, report.DockerIssue{File: f.rel, Line: srv.Line, Rule: "nginx-missing-headers", Severity: "low", Facts: miss,
 				Title:  i18n.F("Təhlükəsizlik başlıqları yoxdur: %s", "Security headers missing: %s", strings.Join(miss, ", ")),
 				Detail: i18n.F("Bu başlıqlar MIME sniffing, clickjacking və referrer sızmasının qarşısını alır (OWASP Secure Headers). Tətbiq özü göndərirsə, bunu nəzərə alma.", "These headers stop MIME sniffing, clickjacking and referrer leaks (OWASP Secure Headers). Ignore this if your app already sends them."),
 				Fix: map[string]string{"X-Content-Type-Options": `add_header X-Content-Type-Options "nosniff" always;`,
@@ -379,7 +379,7 @@ func checkServer(f ngxFile, srv *directive, httpHeaders map[string]bool, snippet
 				}
 			}
 			p, _ := locationPath(d)
-			out = append(out, report.DockerIssue{File: f.rel, Line: line, Rule: "nginx-add-header-dropped", Severity: "medium",
+			out = append(out, report.DockerIssue{File: f.rel, Line: line, Rule: "nginx-add-header-dropped", Severity: "medium", Facts: lost,
 				Title:  i18n.F("location %s-də add_header yuxarıdakı başlıqları silir", "add_header in location %s drops the inherited headers", p),
 				Detail: i18n.F("nginx-də add_header miras alınmır: location öz add_header-ı olanda bu başlıqlar orada göndərilmir: %s.", "nginx does not merge add_header: once a location has its own, these headers are not sent there: %s.", strings.Join(lost, ", ")),
 				Fix:    "include snippets/security-headers.conf;   # repeat the headers in the location"})

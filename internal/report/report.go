@@ -199,10 +199,14 @@ type DockerIssue struct {
 	// "prod" when its name says production, "" unknown (treated as production)
 	Env    string  `json:"env,omitempty"`
 	EnvWhy *i18n.T `json:"envWhy,omitempty"`
+	// Facts are what the finding is about besides its place in the file: the ids
+	// of the vulnerabilities, the name of the secret, the missing headers
+	Facts []string `json:"-"`
 	// Key names this one finding when the user accepts its risk. It holds the
-	// rule, the severity, the place and the line it is about, so an acceptance
-	// ends by itself when one of them changes (another image tag, a worse
-	// severity). "" in reports saved by an older version.
+	// rule, the severity, the place, and a fingerprint of the statement it is
+	// about and of Facts, so an acceptance ends by itself when one of them changes
+	// (another image tag, one more vulnerability, a worse severity). "" in reports
+	// saved by an older version.
 	Key      string    `json:"key,omitempty"`
 	Accepted *Accepted `json:"accepted,omitempty"` // the user accepted the risk until a date
 }

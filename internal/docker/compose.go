@@ -265,6 +265,7 @@ func (c *composeCtx) environment(svc string, v *yNode) {
 			i18n.F("`%s` sirri compose faylında açıq yazılıb", "Secret `%s` is written in plain text in the compose file", key),
 			i18n.F("Bu fayl adətən git-ə düşür; dəyəri .env faylına və ya Docker secrets-ə köçür.",
 				"This file usually lands in git; move the value to a .env file or Docker secrets."), key+": ${"+key+"}")
+		c.out[len(c.out)-1].Facts = []string{key}
 	}
 	switch v.Kind {
 	case yMap:

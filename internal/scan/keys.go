@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/Ali7Zeynalli/depgate/internal/docker"
 	"github.com/Ali7Zeynalli/depgate/internal/report"
+	"github.com/Ali7Zeynalli/depgate/internal/webserver"
 )
 
-// maxKeyFile is the largest file whose lines are read for a key.
+// maxKeyFile is the largest file that is read for a key.
 const maxKeyFile = 2 << 20
 
 // setKeys gives every Docker, web server, Node.js and setup finding of the
@@ -29,17 +32,14 @@ func setKeys(dir, root string, p *report.Project) {
 		}
 		return rel
 	}
-	lines := map[string][]string{}
-	line := func(rel string, n int) string {
-		ls, ok := lines[rel]
+	files := map[string][]string{}
+	lines := func(rel string) []string {
+		ls, ok := files[rel]
 		if !ok {
 			ls = readLines(filepath.Join(dir, filepath.FromSlash(rel)))
-			lines[rel] = ls
+			files[rel] = ls
 		}
-		if n < 1 || n > len(ls) {
-			return ""
-		}
-		return ls[n-1]
+		return ls
 	}
 	for kind, is := range map[string][]report.DockerIssue{report.AreaDocker: p.Docker, report.AreaServer: p.Server} {
 		same := map[string][]int{}
@@ -49,9 +49,7 @@ func setKeys(dir, root string, p *report.Project) {
 			if d.Service != "" {
 				d.Key += ":" + d.Service
 			}
-			if h := lineHash(d.Rule, line(d.File, d.Line)); h != "" {
-				d.Key += "#" + h
-			}
+			d.Key += hash(append([]string{statement(d, lines(d.File))}, d.Facts...))
 			same[d.Key] = append(same[d.Key], i)
 		}
 		// the same line with the same problem more than once in a file (two nginx
@@ -75,27 +73,52 @@ func setKeys(dir, root string, p *report.Project) {
 		if ver == "" {
 			ver = fmt.Sprint(n.Line)
 		}
-		n.Key = report.AreaNode + ":" + at("") + ":" + ver + ":" + string(n.Need)
+		// what makes the update urgent: another vulnerability, a newer security
+		// release or the end of life is more than what was accepted
+		facts := []string{n.SecurityFix}
+		for _, v := range n.Vulns {
+			facts = append(facts, v.ID)
+		}
+		if n.DaysToEOL != nil && *n.DaysToEOL < 0 {
+			facts = append(facts, "eol")
+		}
+		n.Key = report.AreaNode + ":" + at("") + ":" + ver + ":" + string(n.Need) + hash(facts)
 	}
 }
 
-// lineHash is a short fingerprint of the line a finding is about. Of a line with
-// a secret only the name counts: keys are shared in depgate-accept.json, and a
-// weak password could be guessed from its hash.
-func lineHash(rule, line string) string {
-	if strings.Contains(rule, "secret") {
-		line, _, _ = strings.Cut(line, "=")
-		line, _, _ = strings.Cut(line, ":")
-		if fs := strings.Fields(line); len(fs) > 2 { // ENV NAME value
-			line = strings.Join(fs[:2], " ")
-		}
-	}
-	line = strings.Join(strings.Fields(line), " ")
-	if line == "" {
+// statement is the text of the file that d is about. A finding about a secret
+// has none: its name is one of the facts, and the value must not get into a key.
+func statement(d *report.DockerIssue, lines []string) string {
+	if strings.Contains(d.Rule, "secret") {
 		return ""
 	}
-	h := sha256.Sum256([]byte(line))
-	return hex.EncodeToString(h[:4])
+	s := docker.Statement(d.File, d.Rule, lines, d.Line)
+	if s == "" {
+		s = webserver.Statement(d.Rule, lines, d.Line)
+	}
+	if s == "" && d.Line >= 1 && d.Line <= len(lines) {
+		s = lines[d.Line-1]
+	}
+	// keys are shared in depgate-accept.json, and a weak password could be
+	// guessed from its hash
+	return docker.WithoutSecrets(s)
+}
+
+// hash is "#" and a short fingerprint of what a finding is about, whatever the
+// spaces and the order; "" when there is nothing.
+func hash(facts []string) string {
+	var fs []string
+	for _, f := range facts {
+		if f = strings.Join(strings.Fields(f), " "); f != "" {
+			fs = append(fs, f)
+		}
+	}
+	if len(fs) == 0 {
+		return ""
+	}
+	slices.Sort(fs)
+	h := sha256.Sum256([]byte(strings.Join(fs, "\n")))
+	return "#" + hex.EncodeToString(h[:4])
 }
 
 func readLines(path string) []string {

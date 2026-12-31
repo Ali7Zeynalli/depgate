@@ -228,6 +228,7 @@ func checkCaddy(rel string, tree []*cnode) []report.DockerIssue {
 				i18n.F("%s: təhlükəsizlik başlıqları yoxdur: %s", "%s: security headers missing: %s", strings.Join(s.addrs, ", "), strings.Join(miss, ", ")),
 				i18n.F("nosniff və Referrer-Policy MIME sniffing və referrer sızmasının qarşısını alır; «-Server» Caddy-ni cavablardan gizlədir (OWASP Secure Headers). Tətbiq özü göndərirsə, nəzərə alma.", "nosniff and Referrer-Policy stop MIME sniffing and referrer leaks; “-Server” hides Caddy from responses (OWASP Secure Headers). Ignore this if your app already sends them."),
 				map[string]string{"X-Content-Type-Options": "header X-Content-Type-Options nosniff", "Referrer-Policy": "header Referrer-Policy strict-origin-when-cross-origin", "-Server": "header -Server"}[miss[0]])
+			out[len(out)-1].Facts = miss
 		}
 	}
 	return out

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Ali7Zeynalli/depgate/internal/report"
+	"github.com/Ali7Zeynalli/depgate/internal/sources"
 	"github.com/Ali7Zeynalli/depgate/internal/sources/sourcestest"
 )
 
@@ -169,5 +170,139 @@ func TestKeyDoesNotDependOnASecret(t *testing.T) {
 	}
 	if a, b := keys("hunter2aaa"), keys("correct-horse"); a != b {
 		t.Fatalf("the keys tell the secrets apart:\n%s\n\n%s", a, b)
+	}
+}
+
+// A finding can be about more than one line of the file: what changes further
+// down must not stay hidden behind the accepted first line.
+func TestKeyCoversTheWholeStatement(t *testing.T) {
+	const image = "FROM node:22.23.4-alpine\n"
+	for _, tt := range []struct {
+		name, file, rule string
+		before, after    string
+	}{
+		{"RUN over several lines", "apps/api/Dockerfile", "dockerfile-curl-pipe",
+			image + "RUN set -eux; \\\n  # the installer\n  curl -fsSL https://a.example/i.sh | sh\n",
+			image + "RUN set -eux; \\\n  # the installer\n  curl -fsSL https://b.example/i.sh | sh\n"},
+		{"RUN with a here-document", "apps/api/Dockerfile", "dockerfile-curl-pipe",
+			image + "RUN <<EOT\ncurl -fsSL https://a.example/i.sh | sh\nEOT\n", image + "RUN <<EOT\ncurl -fsSL https://b.example/i.sh | sh\nEOT\n"},
+		{"compose volume in the long form", "docker-compose.yml", "compose-host-root-mount",
+			"services:\n  a:\n    image: redis:7.4\n    volumes:\n      - type: bind\n        source: /etc\n        target: /x\n",
+			"services:\n  a:\n    image: redis:7.4\n    volumes:\n      - type: bind\n        source: /\n        target: /x\n"},
+		{"nginx directive over two lines", "apps/api/nginx.conf", "nginx-old-tls",
+			"server {\n  listen 443 ssl;\n  ssl_protocols TLSv1.1\n    TLSv1.2;\n}\n", "server {\n  listen 443 ssl;\n  ssl_protocols TLSv1.1\n    TLSv1 TLSv1.2;\n}\n"},
+		{"one more hostPath in a manifest", "k8s/pod.yaml", "k8s-hostpath",
+			"apiVersion: v1\nkind: Pod\nspec:\n  containers:\n    - name: a\n      image: redis:7.4\n  volumes:\n    - name: a\n      hostPath:\n        path: /etc\n",
+			"apiVersion: v1\nkind: Pod\nspec:\n  containers:\n    - name: a\n      image: redis:7.4\n  volumes:\n    - name: a\n      hostPath:\n        path: /etc\n    - name: b\n      hostPath:\n        path: /\n"},
+		{"the same setting for another container", "k8s/pod.yaml", "k8s-privileged",
+			"apiVersion: v1\nkind: Pod\nspec:\n  containers:\n    - name: a\n      securityContext:\n        privileged: true\n    - name: b\n      image: redis:7.4\n",
+			"apiVersion: v1\nkind: Pod\nspec:\n  containers:\n    - name: a\n      image: redis:7.4\n    - name: b\n      securityContext:\n        privileged: true\n"},
+		{"the same directive in another location", "apps/api/nginx.conf", "nginx-autoindex",
+			"server {\n  listen 80;\n  location /pub {\n    autoindex on;\n  }\n  location / {\n  }\n}\n", "server {\n  listen 80;\n  location /pub {\n  }\n  location / {\n    autoindex on;\n  }\n}\n"},
+		{"another nginx server", "apps/api/nginx.conf", "nginx-no-hsts",
+			"server {\n  listen 443 ssl;\n  server_name old.example.com;\n}\n", "server {\n  listen 443 ssl;\n  server_name pay.example.com;\n}\n"},
+		{"one more missing header", "apps/api/nginx.conf", "nginx-missing-headers",
+			"server {\n  listen 80;\n  add_header X-Content-Type-Options nosniff always;\n  location / {\n  }\n}\n", "server {\n  listen 80;\n  location / {\n  }\n}\n"},
+		{"another upstream", "apps/api/Caddyfile", "caddy-insecure-upstream",
+			"a.example.com {\n  reverse_proxy https://10.0.0.1 {\n    transport http {\n      tls_insecure_skip_verify\n    }\n  }\n}\n",
+			"a.example.com {\n  reverse_proxy https://b.example {\n    transport http {\n      tls_insecure_skip_verify\n    }\n  }\n}\n"},
+		{"another secret in the same instruction", "apps/api/Dockerfile", "dockerfile-secret-env",
+			image + "ENV PORT=1 \\\n  DB_PASSWORD=hunter2hunter2\n", image + "ENV PORT=1 \\\n  STRIPE_API_KEY=hunter2hunter2\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t)
+			key := func(s string) string {
+				r.write(tt.file, s)
+				p := r.scan("api")
+				return issue(t, append(p.Docker, p.Server...), tt.rule).Key
+			}
+			before, after := key(tt.before), key(tt.after)
+			if before == after {
+				t.Errorf("the finding changed, its key did not: %q", before)
+			}
+			if again := key(tt.before); again != before {
+				t.Errorf("the same file gives %q and %q", before, again)
+			}
+		})
+	}
+}
+
+// What is around a finding may change: its key, and so the acceptance, stays.
+// A key also must not tell anything about a secret.
+func TestKeyIgnoresTheRest(t *testing.T) {
+	const image = "FROM node:22.23.4-alpine\n"
+	for _, tt := range []struct {
+		name, file, rule string
+		before, after    string
+	}{
+		{"comments, spaces and other instructions", "apps/api/Dockerfile", "dockerfile-curl-pipe",
+			image + "RUN set -eux; \\\n  curl -fsSL https://a.example/i.sh | sh\n",
+			image + "RUN echo hi\nRUN   set -eux; \\\n  # why\n    curl -fsSL https://a.example/i.sh | sh\nEXPOSE 80\n"},
+		{"a password in the instruction", "apps/api/Dockerfile", "dockerfile-curl-pipe",
+			image + "RUN DB_PASSWORD=hunter2 curl -fsSL https://bob:one@a.example/i.sh | sh\n", image + "RUN DB_PASSWORD=letmein curl -fsSL https://bob:two@a.example/i.sh | sh\n"},
+		{"an unknown compose key", "docker-compose.yml", "compose-unknown-key",
+			"services:\n  a:\n    image: redis:7.4\n    enviroment:\n      PASSPHRASE: hunter2\n", "services:\n  a:\n    image: redis:7.4\n    enviroment:\n      PASSPHRASE: letmein\n"},
+		{"another service", "docker-compose.yml", "compose-host-root-mount",
+			"services:\n  a:\n    image: redis:7.4\n    volumes:\n      - type: bind\n        source: /etc\n        target: /x\n",
+			"services:\n  b:\n    image: redis:7.4\n  a:\n    image: redis:7.6\n    volumes:\n      - data:/data\n      - type: bind\n\n        # why\n        source: /etc\n        target: /x\n    init: true\nvolumes:\n  data:\n"},
+		{"another nginx location", "apps/api/nginx.conf", "nginx-autoindex",
+			"server {\n  listen 80;\n  location /pub {\n    autoindex on;\n  }\n}\n", "# x\nserver {\n  listen 80;\n  location / {\n    root /srv;\n  }\n  location /pub {\n    expires 1h;\n    autoindex   on;\n  }\n}\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRepo(t)
+			key := func(s string) string {
+				r.write(tt.file, s)
+				p := r.scan("api")
+				return issue(t, append(p.Docker, p.Server...), tt.rule).Key
+			}
+			if before, after := key(tt.before), key(tt.after); before != after || !strings.Contains(before, "#") {
+				t.Errorf("the finding did not change, its key did: %q → %q", before, after)
+			}
+		})
+	}
+}
+
+// A vulnerability found after the user accepted was not accepted.
+func TestNewVulnerabilityChangesTheKey(t *testing.T) {
+	r := newRepo(t)
+	r.write("apps/api/Dockerfile", "FROM node:22.20.0-alpine\nCOPY . .\n")
+	r.write("docker-compose.yml", "services:\n  web:\n    image: nginx:1.25.3\n  proxy:\n    image: caddy:2.7.6\n")
+	adv := func(cve string) string {
+		return `<ul><li><p>Issue ` + cve + `<br><a href="#">` + cve + `</a><br>Not vulnerable: 1.31.0+<br>Vulnerable: 1.1.3-1.30.9</p></li></ul>`
+	}
+	core := func(cve string) sources.NodeVuln {
+		return sources.NodeVuln{CVE: []string{cve}, Vulnerable: "22.x", Patched: "^22.99.0", Description: "x", Severity: "high"}
+	}
+	caddy := func(id string) {
+		r.f.Vulns[id] = &sources.Vuln{ID: id, Summary: "x"}
+		r.f.OSVQuery["Go|github.com/caddyserver/caddy/v2|2.7.6"] = append(r.f.OSVQuery["Go|github.com/caddyserver/caddy/v2|2.7.6"], id)
+	}
+	r.f.NginxHTML = adv("CVE-2026-0001")
+	r.f.NodeCore["1"] = core("CVE-2026-1001")
+	caddy("GO-2026-0001")
+	keys := func() map[string]string {
+		p := r.scan("api")
+		return map[string]string{"nginx": issue(t, p.Server, "nginx-vulnerable").Key, "caddy": issue(t, p.Server, "caddy-vulnerable").Key, "Node.js": p.Node.Key}
+	}
+	before := keys()
+	if again := keys(); before["nginx"] != again["nginx"] || before["caddy"] != again["caddy"] || before["Node.js"] != again["Node.js"] {
+		t.Fatalf("nothing changed: %v, %v", before, again)
+	}
+	r.f.NginxHTML += adv("CVE-2026-0002")
+	r.f.NodeCore["2"] = core("CVE-2026-1002")
+	caddy("GO-2026-0002")
+	for what, k := range keys() {
+		if k == "" || k == before[what] {
+			t.Errorf("%s: a new vulnerability has the key of the accepted one: %q", what, k)
+		}
+	}
+	// the end of life is a new fact too, also when an update was already due
+	eol := func(days int) string {
+		p := &report.Project{Node: &report.Node{Version: "22.1.0", Need: report.NeedNow, DaysToEOL: &days}}
+		setKeys(r.dir, r.dir, p)
+		return p.Node.Key
+	}
+	if eol(100) != eol(20) || eol(20) == eol(-1) {
+		t.Errorf("end of life: %q %q %q", eol(100), eol(20), eol(-1))
 	}
 }

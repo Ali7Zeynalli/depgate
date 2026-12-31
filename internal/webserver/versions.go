@@ -114,8 +114,9 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 			case r == advRank["medium"]:
 				sev = "medium"
 			}
-			var lines []string
+			var lines, ids []string
 			for _, a := range hit {
+				ids = append(ids, a.CVEs...)
 				note := ""
 				if _, known := advRank[a.Severity]; known { // any other word is outside text
 					note = " (" + a.Severity + ")"
@@ -132,7 +133,7 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 			if exact != ver {
 				shown = ver + " (" + exact + ")"
 			}
-			is := report.DockerIssue{File: r.File, Line: r.Line, Service: r.Service, Rule: "nginx-vulnerable", Severity: sev,
+			is := report.DockerIssue{File: r.File, Line: r.Line, Service: r.Service, Rule: "nginx-vulnerable", Severity: sev, Facts: ids,
 				Title:  i18n.F("nginx %s: %d məlum zəiflik", "nginx %s: %d known vulnerabilities", shown, len(hit)),
 				Detail: i18n.F("nginx.org təhlükəsizlik siyahısına görə: %s.", "According to nginx.org security advisories: %s.", strings.Join(lines, "; "))}
 			if unread > 0 {
@@ -175,16 +176,18 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 				continue
 			}
 			sev, fix := "", ""
-			var lines []string
+			var lines, valid []string
 			for _, id := range ids {
 				v, err := osv.Get(ctx, id)
 				if err != nil {
 					miss(err)
+					valid = append(valid, id) // it is there, only its details are not
 					continue
 				}
 				if v.Withdrawn != "" {
 					continue
 				}
+				valid = append(valid, id)
 				s, _ := v.SeverityLevel()
 				s = map[string]string{"critical": "high", "high": "high", "moderate": "medium", "medium": "medium"}[strings.ToLower(s)]
 				if s == "" {
@@ -209,7 +212,7 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 				shown = ver + " (" + exact + ")"
 			}
 			if sev != "" {
-				is := report.DockerIssue{File: r.File, Line: r.Line, Service: r.Service, Rule: "caddy-vulnerable", Severity: sev,
+				is := report.DockerIssue{File: r.File, Line: r.Line, Service: r.Service, Rule: "caddy-vulnerable", Severity: sev, Facts: valid,
 					Title:  i18n.F("Caddy %s: %d məlum zəiflik", "Caddy %s: %d known vulnerabilities", shown, len(lines)),
 					Detail: i18n.F("OSV.dev (Go vulndb) məlumatına görə: %s.", "According to OSV.dev (Go vulndb): %s.", strings.Join(lines, "; "))}
 				if fix != "" {

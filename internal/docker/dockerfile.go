@@ -551,11 +551,13 @@ func (c *dfCtx) secretRule(in instr) []report.DockerIssue {
 				i18n.F("`%s` sirri Dockerfile-da açıq yazılıb", "Secret `%s` is hard-coded in the Dockerfile", p.Key),
 				i18n.F("%s dəyəri image-ə və onun tarixçəsinə düşür; image-i götürən hər kəs onu oxuya bilər.",
 					"The %s value is baked into the image and its history, readable by anyone who pulls it.", in.Cmd), mount))
+			out[len(out)-1].Facts = []string{p.Key}
 		case in.Cmd == "ARG" && !p.Has:
 			out = append(out, c.issue(in.Line, "dockerfile-secret-arg", "medium",
 				i18n.F("`%s` sirri build arqumenti kimi ötürülür", "Secret `%s` is passed as a build argument", p.Key),
 				i18n.F("Build arqumentləri image tarixçəsində qalır; əvəzinə BuildKit secret mount istifadə et.",
 					"Build args stay in the image history; use a BuildKit secret mount instead."), mount))
+			out[len(out)-1].Facts = []string{p.Key}
 		}
 	}
 	return out
