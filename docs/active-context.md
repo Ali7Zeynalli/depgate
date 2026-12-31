@@ -2,9 +2,9 @@
 
 ## Son Sessiya
 
-## 2026-12-31 — BUG FIX: mənbə cavab verməyəndə "təmiz" deyilirdi
+## 2026-12-31 — BUG FIX: "yoxlanmadı" ≠ "təmizdir", nginx siyahısı, prompt injection
 
-- **Tapşırıq:** "yoxlanmadı" ilə "təmizdir" fərqləndirilsin (`--ci`, `check_package`, `complete_task`, tarixçə, UI); sonra Go versiyası yenilənsin.
+- **Tapşırıq:** "yoxlanmadı" ilə "təmizdir" fərqləndirilsin (`--ci`, `check_package`, `complete_task`, tarixçə, UI); sonra Go versiyası yenilənsin; nginx siyahısı və AI prompt-larındakı işarəsiz kənar mətn düzəldilsin.
 - **Branch:** `fix/unchecked-is-not-clean`
 - **Nəticə:** düzəliş bitib, testlər əvvəl düşən (red), sonra keçən (green) vəziyyətdə görülüb.
 - **Kök səbəb:** mənbə xətaları yalnız `errors` siyahısına düşürdü və ya udulurdu; hökm verən yerlər isə təkcə tapıntılara baxırdı. Tapıntı yoxdursa, "təmiz" sayılırdı.
@@ -24,11 +24,12 @@
 | 2026-12-31 | nginx siyahısı `<li>` qeydləri ilə oxunur, sətir adına görə tanınır. Əvvəl: hər qeyd `Severity:` sətri ilə tapılırdı. Canlı səhifə: 85 qeyddən 0 → 80 (4 `nginx/Windows`, 1 `all` qəsdən kənarda); `nginx:1.25.3` üçün 0 → 45 zəiflik | `internal/sources/nginx.go:54` | nginx.org `Severity:` sətirlərini çıxarıb |
 | 2026-12-31 | Ciddiliyi yazılmayan nginx qeydi `medium` sayılır. Əvvəl: `low` olardı və siyahıdan düşərdi | `internal/webserver/versions.go:113` | `sources.SeverityLevel`-dəki qayda ilə eyni: naməlum gizlədilmir |
 | 2026-12-31 | Paket müəllifinin və advisory yazanın mətni tapıntıya artıq «…» ilə yazılır: `deprecated`, repo linki, nginx/Caddy advisory başlığı; `check_package`-də `engines.node` də. Əvvəl: xam mətn; repo linkindəki sətir sonu agentin planına başlıq sala bilirdi | `internal/report/report.go:438`, `internal/decide/check.go:176`, `internal/decide/update.go:34`, `internal/decide/vuln.go:560`, `internal/webserver/versions.go`, `internal/mcp/tools.go:709` | Prompt injection; mənbədə işarələnir ki, MCP, UI və CLI eyni mətni alsın |
+| 2026-12-31 | UI-nın AI prompt-unda advisory başlığı, paket təsviri, release qeydləri və Node.js advisory başlığı «…» ilə yazılır, 7-ci qayda işarəni izah edir. Əvvəl: xam mətn, sətir sonu prompt-a yeni başlıq salırdı | `internal/web/ui/app.js:197`, `internal/web/ui/app.js:2519` (`asData`) | Prompt injection |
 
 ## Növbəti sessiya
 
 - Yarımçıq skan sonuncu tam hesabatın üstünə yazılır, növbəti avtomatik skan isə adi intervalı gözləyir (standart 12 saat). Mənbə cavab verməyəndə tez təkrar cəhd faydalı olar.
 - npm registry-də ayrı-ayrı versiya sorğusu 404-dən başqa xəta ilə bitəndə "npm bu versiyanı götürüb" yoxlaması həmin paket üçün səssiz ötürülür (`internal/decide/decide.go`, bölmə 2c). Registry tam susanda npm advisories də susur və paketlər "yoxlanmadı" olur; boşluq yalnız qismən nasazlıqdadır.
 - Mobil enində (390px) yuxarıdakı mənbə xətası banner-i uzun URL-ə görə səhifəni üfüqi daşdırır (`.banner`, `internal/web/ui/style.css`). Panelin "Sistem" kartında da eynidir.
-- `check_package` npm-in `deprecated` mətnini (paket müəllifi yazır) agentə «…» işarəsi olmadan verir (`internal/decide/check.go`, `caution("Deprecated: …")`). UI-nın AI prompt-u da advisory başlığını, paket təsvirini və release qeydlərini işarəsiz yazır (`internal/web/ui/app.js`, `promptFor`; `asData()` hazırdır). Hər ikisi prompt injection üçün boşluqdur.
+- nginx.org ciddilik yazmadığı üçün bütün nginx boşluqları `medium` görünür, ciddi olan da. OSV bəzi CVE-lərin ciddiliyini verir (2026-12-31: 5 CVE-dən 4-ü tapıldı, ən yenisi yox; 2-si yalnız CVSS v4, onu DepGate hesablamır).
 - UI üçün avtomatik test yoxdur; bu sessiyada brauzerdə əl ilə yoxlanıb.
