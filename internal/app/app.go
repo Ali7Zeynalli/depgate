@@ -105,6 +105,7 @@ type Manager struct {
 	gitMu      sync.Mutex
 	gitCache   map[string]gitCached // git history per project, see gitLog
 	Rescan     int                  // default hours between automatic scans (--rescan); 0 = off
+	retries    map[string]int       // incomplete scans tried again per project, see staleDirs (autoLoop only)
 
 	mu       sync.Mutex
 	running  map[string]bool

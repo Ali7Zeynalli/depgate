@@ -66,7 +66,14 @@ func (m *Manager) SetRescanHours(h int) error {
 	return m.Store.SaveSettings(st)
 }
 
-// staleDirs lists the projects whose last scan is older than the interval.
+// retryAfter is how soon a scan that could not check everything is tried again.
+// Every further failure doubles it, up to the chosen interval: a source that is
+// down comes back soon, a broken lockfile does not.
+const retryAfter = 15 * time.Minute
+
+// staleDirs lists the projects to scan again now: the last scan is older than the
+// interval, was made by another DepGate version (it misses what this one checks)
+// or could not check everything. Only autoLoop calls it; it counts the retries.
 func (m *Manager) staleDirs(now time.Time) []string {
 	h := m.RescanHours()
 	if h <= 0 {
@@ -87,9 +94,26 @@ func (m *Manager) staleDirs(now time.Time) []string {
 			continue
 		}
 		r := m.Store.Report(e.Dir)
-		if r == nil || r.ScannedAt.IsZero() || now.Sub(r.ScannedAt) >= time.Duration(h)*time.Hour {
+		if r == nil || r.ScannedAt.IsZero() || r.Tool != m.Opt.Tool() {
 			out = append(out, e.Dir)
+			continue
 		}
+		wait := time.Duration(h) * time.Hour
+		if len(r.Unchecked) == 0 {
+			delete(m.retries, e.Dir)
+		} else {
+			wait = min(wait, retryAfter<<min(m.retries[e.Dir], 10))
+		}
+		if now.Sub(r.ScannedAt) < wait {
+			continue
+		}
+		if len(r.Unchecked) > 0 {
+			if m.retries == nil {
+				m.retries = map[string]int{}
+			}
+			m.retries[e.Dir]++
+		}
+		out = append(out, e.Dir)
 	}
 	return out
 }

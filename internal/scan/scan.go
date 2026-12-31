@@ -42,6 +42,9 @@ type Options struct {
 	Progress     func(msg string)
 }
 
+// Tool names this DepGate in a report: "depgate 0.23.0".
+func (o Options) Tool() string { return "depgate " + o.Version }
+
 // Run scans every directory and returns one report.
 func Run(ctx context.Context, f sources.Fetcher, dirs []string, opt Options) *report.Report {
 	if opt.Now.IsZero() {
@@ -55,7 +58,7 @@ func Run(ctx context.Context, f sources.Fetcher, dirs []string, opt Options) *re
 			opt.Progress(s)
 		}
 	}
-	rep := &report.Report{Schema: report.Schema, Tool: "depgate " + opt.Version, ScannedAt: opt.Now.UTC(), Offline: opt.Offline}
+	rep := &report.Report{Schema: report.Schema, Tool: opt.Tool(), ScannedAt: opt.Now.UTC(), Offline: opt.Offline}
 	rec := sources.NewRecorder(f)
 	f = rec
 	d := decide.NewData(f)
@@ -79,6 +82,7 @@ func Run(ctx context.Context, f sources.Fetcher, dirs []string, opt Options) *re
 	for i := range rep.Projects {
 		rep.Projects[i].Sources = rep.Sources
 		rep.Projects[i].ScannedAt = rep.ScannedAt
+		rep.Projects[i].Tool = rep.Tool
 	}
 	return rep
 }
