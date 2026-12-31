@@ -241,6 +241,8 @@ func Packages(ctx context.Context, d *Data, in Input, opt Options) (findings []r
 	// 2c. versions npm no longer serves: a removed malicious version leaves the
 	// lockfile pointing at nothing, often before any advisory exists. Only public
 	// packages count (workspace and private packages are not on deps.dev).
+	silent := 0 // versions npm gave no answer for
+	var silentErr error
 	parallel(insts, 16, func(it *instance) {
 		for _, v := range it.vulns {
 			if v.IsMalware() {
@@ -248,6 +250,11 @@ func Packages(ctx context.Context, d *Data, in Input, opt Options) (findings []r
 			}
 		}
 		if _, err := d.Manifest(ctx, it.pkg.Name, it.ver.String()); !errors.Is(err, sources.ErrNotFound) {
+			if err != nil {
+				vmu.Lock()
+				silent, silentErr = silent+1, err
+				vmu.Unlock()
+			}
 			return
 		}
 		info, err := d.Pkg(ctx, it.pkg.Name)
@@ -267,6 +274,11 @@ func Packages(ctx context.Context, d *Data, in Input, opt Options) (findings []r
 		}
 		it.removed = true
 	})
+	if silent > 0 {
+		err := fmt.Errorf("npm registry: %d of %d versions could not be looked up, so a version npm took down may be missed (%w)", silent, len(insts), silentErr)
+		addErr(err)
+		miss(err)
+	}
 
 	// 3. EPSS for all CVEs found
 	var cves []string

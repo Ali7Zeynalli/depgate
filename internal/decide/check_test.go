@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Ali7Zeynalli/depgate/internal/lockfile"
 	"github.com/Ali7Zeynalli/depgate/internal/sources"
 	"github.com/Ali7Zeynalli/depgate/internal/sources/sourcestest"
 )
@@ -57,5 +58,24 @@ func TestCheckPackageKnownBadStaysBlocked(t *testing.T) {
 	pc := checkWith(t, sourcestest.Down(f, "/security/advisories/bulk"), "bad", "1.0.0")
 	if pc.Verdict != "block" || pc.Suggest != "" || len(pc.NotChecked) == 0 {
 		t.Fatalf("npm advisories down: %+v", pc)
+	}
+}
+
+// "npm took this version down" is often the first sign of malware: when npm does
+// not answer for a version, that was not checked and must be said.
+func TestPackagesTakedownLookupFails(t *testing.T) {
+	f := newFake()
+	f.versions["left-pad"], f.versions["is-odd"] = old("1.3.0"), old("3.0.1")
+	in := Input{Lock: &lockfile.Result{Packages: []lockfile.Package{{Name: "left-pad", Version: "1.3.0", Direct: true}, {Name: "is-odd", Version: "3.0.1", Direct: true}}}}
+	run := func(f sources.Fetcher) (errs, missed []string) {
+		_, errs, missed = Packages(context.Background(), NewData(f), in, Options{CooldownDays: 3, Now: now})
+		return errs, missed
+	}
+	if _, missed := run(f); len(missed) > 0 {
+		t.Fatalf("every source answers, but not checked: %v", missed)
+	}
+	errs, missed := run(sourcestest.Down(f, "registry.npmjs.org/left-pad/"))
+	if len(missed) != 1 || !strings.Contains(missed[0], "1 of 2") || !strings.Contains(missed[0], "npm") || !strings.Contains(missed[0], sourcestest.ErrDown.Error()) || len(errs) == 0 {
+		t.Fatalf("npm does not answer for left-pad: errors %v, not checked %v", errs, missed)
 	}
 }
