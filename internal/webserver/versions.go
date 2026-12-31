@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Ali7Zeynalli/depgate/internal/docker"
@@ -104,18 +105,20 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 			if len(hit) == 0 {
 				continue
 			}
+			unread, sevErr := addSeverity(ctx, f, hit)
+			slices.SortStableFunc(hit, func(a, b sources.NginxAdvisory) int { return advRank[b.Severity] - advRank[a.Severity] })
 			sev := "low"
+			switch r := advRank[hit[0].Severity]; { // the worst one is first
+			case r >= advRank["high"]:
+				sev = "high"
+			case r == advRank["medium"]:
+				sev = "medium"
+			}
 			var lines []string
 			for _, a := range hit {
-				s, note := map[string]string{"major": "high", "high": "high", "medium": "medium"}[a.Severity], " ("+a.Severity+")"
-				switch {
-				case a.Severity == "":
-					s, note = "medium", "" // unknown: assume medium rather than hide it
-				case s == "":
-					s = "low"
-				}
-				if rank(s) > rank(sev) {
-					sev = s
+				note := ""
+				if a.Severity != "" {
+					note = " (" + a.Severity + ")"
 				}
 				if len(lines) < 5 {
 					lines = append(lines, strings.Join(a.CVEs, "/")+note+" — "+report.Quote(a.Title, 200))
@@ -132,6 +135,10 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 			is := report.DockerIssue{File: r.File, Line: r.Line, Service: r.Service, Rule: "nginx-vulnerable", Severity: sev,
 				Title:  i18n.F("nginx %s: %d məlum zəiflik", "nginx %s: %d known vulnerabilities", shown, len(hit)),
 				Detail: i18n.F("nginx.org təhlükəsizlik siyahısına görə: %s.", "According to nginx.org security advisories: %s.", strings.Join(lines, "; "))}
+			if unread > 0 {
+				note := i18n.F(" cve.org %d zəifliyin ciddiliyini vermədi (%s); onlar orta sayılır.", " cve.org did not give the severity of %d of them (%s); they count as medium.", unread, sevErr)
+				is.Detail.Az, is.Detail.En = is.Detail.Az+note.Az, is.Detail.En+note.En
+			}
 			if fix != "" {
 				is.Fix = name + ":" + fixTag(ver, fix) + rest
 			}
@@ -218,6 +225,41 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 		}
 	}
 	return out, missed
+}
+
+// advRank orders the severities of nginx.org ("major") and of CVE records. An
+// unknown one counts as medium: assume the middle rather than hide it.
+var advRank = map[string]int{"none": 1, "low": 1, "": 2, "medium": 2, "major": 3, "high": 3, "critical": 4}
+
+// addSeverity fills in the severity nginx.org did not name from the CVE records.
+// It returns how many could not be read and one of the errors.
+func addSeverity(ctx context.Context, f sources.Fetcher, as []sources.NginxAdvisory) (unread int, last error) {
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 8) // requests at the same time
+	for i := range as {
+		if as[i].Severity != "" {
+			continue
+		}
+		wg.Add(1)
+		go func(a *sources.NginxAdvisory) {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			for _, id := range a.CVEs {
+				s, err := sources.CVESeverity(ctx, f, id)
+				if err != nil {
+					mu.Lock()
+					unread, last = unread+1, err
+					mu.Unlock()
+				} else if s != "" && (a.Severity == "" || advRank[s] > advRank[a.Severity]) {
+					a.Severity = s
+				}
+			}
+		}(&as[i])
+	}
+	wg.Wait()
+	return unread, last
 }
 
 // fixTag keeps the precision of the original tag: "1.27" → "1.30", "1.27.1" → "1.30.6".

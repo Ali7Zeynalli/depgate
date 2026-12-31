@@ -316,3 +316,27 @@ func keys(m map[string]report.DockerIssue) []string {
 	}
 	return out
 }
+
+// nginx.org names no severity, the CVE record does: the worst one decides and is
+// shown first. A silent cve.org is said in the text; the vulnerability stays.
+func TestNginxSeverityFromCVERecord(t *testing.T) {
+	f := sourcestest.New(time.Now())
+	f.NginxHTML = regexp.MustCompile(`Severity: (<b>)?\w+(</b>)?<br>`).ReplaceAllString(sources_nginxPage, "")
+	f.CVESeverity["CVE-2026-42533"] = "LOW"
+	f.CVESeverity["CVE-2024-0001"] = "CRITICAL"
+	refs := []docker.ImageRef{{File: "Dockerfile", Line: 1, Ref: "nginx:1.25.3-alpine"}}
+	is, missed := Versions(context.Background(), f, refs, time.Now())
+	if len(is) != 1 || len(missed) > 0 || is[0].Severity != "high" {
+		t.Fatalf("issues %+v, not checked %v", is, missed)
+	}
+	d := is[0].Detail.En
+	worst, unknown, low := strings.Index(d, "CVE-2024-0001 (critical)"), strings.Index(d, "CVE-2026-60005 — "), strings.Index(d, "CVE-2026-42533 (low)")
+	if worst < 0 || unknown < worst || low < unknown {
+		t.Errorf("want the worst first, then the unknown, then the low one: %s", d)
+	}
+
+	is, missed = Versions(context.Background(), sourcestest.Down(f, "cveawg.mitre.org"), refs, time.Now())
+	if len(is) != 1 || len(missed) > 0 || is[0].Severity != "medium" || !strings.Contains(is[0].Detail.En, "cve.org") {
+		t.Fatalf("cve.org down: issues %+v, not checked %v", is, missed)
+	}
+}

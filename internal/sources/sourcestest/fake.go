@@ -21,24 +21,25 @@ type Version struct {
 }
 
 type Fake struct {
-	Now       time.Time
-	Vulns     map[string]*sources.Vuln
-	Versions  map[string][]Version
-	Manifest  map[string]map[string]any // "name@ver"
-	EPSS      map[string]float64
-	KEV       []string
-	Node      []sources.NodeRelease
-	Schedule  map[string]sources.NodeLine
-	NpmAdv    map[string][]sources.NpmAdvisory // npm bulk advisory answers by package
-	Removed   map[string]bool                  // "name@ver" npm no longer serves
-	NodeCore  map[string]sources.NodeVuln      // Node.js security WG core vulnerabilities
-	Releases  map[string][]sources.Release     // GitHub releases by "owner/repo"
-	EOL       map[string][]map[string]any      // endoflife.date cycles (original API format) by product
-	NginxHTML string                           // nginx.org security advisories page
-	OSVQuery  map[string][]string              // OSV /v1/query answers by "ecosystem|name|version"
-	OSVRecent map[string][]sources.Vuln        // OSV /v1/query without a version, by "ecosystem|name" (news)
-	KEVFull   []sources.KEVEntry               // full KEV records (news); KEV ids are added to them
-	Feeds     map[string]string                // RSS/RDF bodies by URL (news)
+	Now         time.Time
+	Vulns       map[string]*sources.Vuln
+	Versions    map[string][]Version
+	Manifest    map[string]map[string]any // "name@ver"
+	EPSS        map[string]float64
+	KEV         []string
+	Node        []sources.NodeRelease
+	Schedule    map[string]sources.NodeLine
+	NpmAdv      map[string][]sources.NpmAdvisory // npm bulk advisory answers by package
+	Removed     map[string]bool                  // "name@ver" npm no longer serves
+	NodeCore    map[string]sources.NodeVuln      // Node.js security WG core vulnerabilities
+	Releases    map[string][]sources.Release     // GitHub releases by "owner/repo"
+	EOL         map[string][]map[string]any      // endoflife.date cycles (original API format) by product
+	NginxHTML   string                           // nginx.org security advisories page
+	OSVQuery    map[string][]string              // OSV /v1/query answers by "ecosystem|name|version"
+	OSVRecent   map[string][]sources.Vuln        // OSV /v1/query without a version, by "ecosystem|name" (news)
+	KEVFull     []sources.KEVEntry               // full KEV records (news); KEV ids are added to them
+	Feeds       map[string]string                // RSS/RDF bodies by URL (news)
+	CVESeverity map[string]string                // CVSS severity in the CVE record (cve.org) by CVE id
 	// Match decides whether a vuln applies to name@version (set to decide.Affects by callers).
 	Match func(v *sources.Vuln, name, version string) bool
 
@@ -46,7 +47,7 @@ type Fake struct {
 }
 
 func New(now time.Time) *Fake {
-	return &Fake{Now: now, Vulns: map[string]*sources.Vuln{}, Versions: map[string][]Version{}, Manifest: map[string]map[string]any{}, EPSS: map[string]float64{}, Schedule: map[string]sources.NodeLine{}, NpmAdv: map[string][]sources.NpmAdvisory{}, Removed: map[string]bool{}, NodeCore: map[string]sources.NodeVuln{}, Releases: map[string][]sources.Release{}, EOL: map[string][]map[string]any{}, OSVQuery: map[string][]string{}, OSVRecent: map[string][]sources.Vuln{}, Feeds: map[string]string{}}
+	return &Fake{Now: now, Vulns: map[string]*sources.Vuln{}, Versions: map[string][]Version{}, Manifest: map[string]map[string]any{}, EPSS: map[string]float64{}, Schedule: map[string]sources.NodeLine{}, NpmAdv: map[string][]sources.NpmAdvisory{}, Removed: map[string]bool{}, NodeCore: map[string]sources.NodeVuln{}, Releases: map[string][]sources.Release{}, EOL: map[string][]map[string]any{}, OSVQuery: map[string][]string{}, OSVRecent: map[string][]sources.Vuln{}, Feeds: map[string]string{}, CVESeverity: map[string]string{}}
 }
 
 // Old returns versions published long ago (past any cooldown).
@@ -153,6 +154,12 @@ func (f *Fake) Do(ctx context.Context, method, u string, body []byte, _ map[stri
 			return json.Marshal(v)
 		}
 		return nil, sources.ErrNotFound
+	case strings.Contains(u, "cveawg.mitre.org/api/cve/"):
+		s, ok := f.CVESeverity[u[strings.LastIndex(u, "/")+1:]]
+		if !ok {
+			return nil, sources.ErrNotFound
+		}
+		return json.Marshal(map[string]any{"containers": map[string]any{"cna": map[string]any{"metrics": []any{map[string]any{"cvssV3_1": map[string]string{"baseSeverity": s}}}}}})
 	case strings.Contains(u, "nodejs.org/dist/index.json"):
 		return json.Marshal(f.Node)
 	case strings.Contains(u, "nodejs/Release"):
