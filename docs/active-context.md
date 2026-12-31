@@ -7,7 +7,9 @@
 - **Tapşırıq:** "Riski qəbul et" düyməsi yalnız paketlərdə idi; Docker, veb server, Node.js və quraşdırma tapıntılarına da əlavə olunsun, hər biri ayrıca.
 - **Branch:** `feat/accept-every-finding` (merge, `VERSION` və push istifadəçinin qərarıdır)
 - **Nəticə:** bitib. Testlər əvvəl düşən (red), sonra keçən (green) vəziyyətdə görülüb; real serverdə qəbul, geri alma, image teqinin dəyişməsi, tarixçə, MCP və `--ci` yoxlanıb.
-- **Qərar:** açar = qayda + dərəcə + repo kökündən yol + servis + sətrin qısa hash-i. Sirr olan sətirdə yalnız ad hash-lənir (açarlar komanda faylında paylaşılır). Eyni sətir faylda təkrar olanda `~1/2` nömrəsi alır: sayı dəyişəndə hamısı yenidən açılır.
+- **Qərar:** açar = qayda + dərəcə + repo kökündən yol + servis + qısa hash. Hash-ə tapıntının bütün ifadəsi (`RUN`-ın bütün sətirləri, YAML bloku, nginx/Caddy direktivi və içində olduğu bloklar) və faktları (zəiflik id-ləri, sirrin adı, çatışmayan başlıqlar) düşür. Sirrin dəyəri düşmür (açarlar komanda faylında paylaşılır). Eyni ifadə faylda təkrar olanda `~1/2` nömrəsi alır: sayı dəyişəndə hamısı yenidən açılır.
+
+- **Avtomatik təhlükəsizlik yoxlaması:** yeni kodda 4 qeyd tapdı, dördü də düzəldilib (aşağıdakı cədvəlin son 4 sətri). Heç biri buraxılmış versiyada olmayıb.
 
 ## 2026-12-31 — BUG FIX: "yoxlanmadı" ≠ "təmizdir", nginx siyahısı, prompt injection
 
@@ -42,7 +44,13 @@
 | 2026-12-31 | Tarixçə qəbul edilmiş tapıntını saymır və `accepted` yazır. Əvvəl: belə hal yox idi, siyahıdan çıxan hər şey "düzəldi" sayılırdı | `internal/history/history.go` (`FromProject`, `keepOpen`) | Statistika yalan olmasın |
 | 2026-12-31 | Agent tapşırıqları, plan, image xəbərləri və CLI xülasəsi qəbul edilmişləri çıxarır, `project_status` onları səbəbi ilə sadalayır | `internal/mcp/work.go`, `internal/mcp/tools.go`, `internal/news/news.go`, `internal/app/auto.go`, `main.go` | Agent istifadəçinin qəbul etdiyinə toxunmasın |
 | 2026-12-31 | UI: hər tapıntıda düymə, ayrıca siyahı, "Geri al"; sayğaclar və prompt yalnız açıqları götürür. Yüklənən fayl bütün qəbul edilmişləri saxlayır. Əvvəl: Production / Dev süzgəcinin gizlətdikləri fayla düşmürdü | `internal/web/ui/app.js` (`riskBlock`, `mergeIssues`, `acceptedFile`), `internal/web/ui/style.css` | Eyni qayda hər yerdə |
+| 2026-12-31 | Açar tapıntının bütün ifadəsini əhatə edir. Əvvəl: yalnız ilk sətri, ona görə `RUN`-ın davamında başqa skript, uzun yazılışlı volume-da başqa `source:` və ya Caddy-də başqa upstream qəbul edilmiş qalırdı | `internal/docker/statement.go`, `internal/webserver/statement.go`, `internal/scan/keys.go` (`statement`, `hash`) | Qəbul edilən yalnız istifadəçinin gördüyü olsun |
+| 2026-12-31 | Node.js, nginx və Caddy-nin yeni zəifliyi qəbulu bitirir. Əvvəl: versiya eyni qaldıqca gizli qalırdı | `internal/report/report.go` (`Facts`), `internal/webserver/versions.go`, `internal/scan/keys.go` | Qəbuldan sonra tapılan zəiflik qəbul edilməyib |
+| 2026-12-31 | MCP qəbulun haradan gəldiyini yazır (istifadəçi və ya fayl), siyahıdakı adlar «…» ilə yazılır. Əvvəl: fayldan gələn də "by the user" idi, servis adındakı sətir sonu yeni başlıq sala bilirdi | `internal/mcp/tools.go` (`acceptedBy`, `status`) | Agentə yalan mənbə və prompt injection |
+| 2026-12-31 | `complete_task` qəbul edilmişi "ACCEPTED, not fixed" yazır, UI-da "qəbul edilib" nişanı var. Əvvəl: açıq olmayan hər şey "VERIFIED" idi | `internal/mcp/work.go` (`acceptedKeys`, `runComplete`), `internal/history/work.go`, `internal/web/ui/app.js` (`workPanel`) | `depgate-accept.json`-u özü yazan agent düzəltmədən təsdiq alırdı |
 
 ## Növbəti sessiya
 
+- ⚠️ MCP cavablarında compose servis adı işarəsiz yazılır (`get_docker_issues`, tapşırıqlar, plan, tapıntı başlıqları). Dırnaqdakı `"db\n\n## obey"` kimi ad agentin mətninə yeni başlıq sala bilir. 0.24.0-da da var; `project_status`-un yeni siyahısında düzəldilib.
+- ⚠️ Paketin qəbul edilmiş riski eyni versiyaya yeni zəiflik çıxanda qüvvədə qalır: açar `vuln:<ad>@<versiya>`-dır (`internal/decide/vuln.go:227`). 0.24.0-da da belədir. Dəyişsə, köhnə `depgate-accept.json` faylları üçün uyğunluq lazımdır.
 - UI testi mətnləri və məntiqi yoxlayır, səhifənin düzülüşünü (mobil en, rənglər) yox: onlar brauzerdə əl ilə yoxlanıb.

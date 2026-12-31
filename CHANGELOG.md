@@ -8,7 +8,8 @@ Releases up to 0.23.0 are described on the [releases page](https://github.com/Al
 
 - **Accept the risk of every finding**, one by one: until now only packages had the button, now Docker, web server (nginx / Caddy), Node.js and setup findings have it too, with a reason, a period and **Undo**.
   - An accepted finding leaves the counts, the AI prompt, the agent tasks, `get_fix_plan` and the news about your images. The UI lists it apart, `project_status` and `get_docker_issues` tell agents to leave it alone, and the history says *accepted*, not *fixed*.
-  - It opens again when the period ends, or when the line of the file (the image tag, for example), the severity or the Node.js version changes. The same problem in another file stays open.
+  - It opens again when the period ends, or when what was accepted changes: the statement in the file (the image tag, for example, or any line of a `RUN`) and the blocks it is in, the severity, the Node.js version. A new vulnerability of the Node.js, nginx or Caddy version opens it too. The same problem in another file stays open.
+  - `complete_task` lists accepted findings as **ACCEPTED, not fixed**, with who or which file accepted them: an agent that writes `depgate-accept.json` itself does not get its task verified.
   - A file shared by several projects of a repository is accepted for all of them at once.
   - `depgate-accept.json` and `depgate --ci` take these too. The downloaded file now always holds every accepted risk (with the Production / Dev switch on, it left out the hidden ones).
 - The JSON report has new fields: `key` and `accepted` in `docker[]`, `server[]`, `node` and `hygiene[]`. Reports saved by an older version have no keys; the buttons appear after the next scan (it starts by itself unless automatic scans are off).
