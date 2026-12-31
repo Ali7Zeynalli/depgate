@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,13 +13,17 @@ import (
 )
 
 // Acceptance is a risk the user accepted for one finding of one project, until a date.
-// The finding key contains the version (packages, Node.js) or the line of the file
-// (Docker, web server), so it ends by itself when that changes.
+// The finding key contains the version (packages, Node.js) or the statement of the
+// file (Docker, web server), so it ends by itself when that changes. For a package
+// it also ends with an advisory that was not known then (see covers).
 type Acceptance struct {
-	Dir    string    `json:"dir"`
-	File   string    `json:"-"` // from a depgate-accept.json
-	Key    string    `json:"key"`
-	Pkg    string    `json:"pkg,omitempty"`
+	Dir  string `json:"dir"`
+	File string `json:"-"` // from a depgate-accept.json
+	Key  string `json:"key"`
+	Pkg  string `json:"pkg,omitempty"`
+	// Vulns are the advisories of a package the user knew when accepting, by id
+	// and alias. Acceptances made up to 0.24.0 have none; see covers.
+	Vulns  []string  `json:"vulns,omitempty"`
 	Reason string    `json:"reason"`
 	At     time.Time `json:"at"`
 	Until  time.Time `json:"until"`
@@ -70,7 +75,7 @@ func (s *Store) Accept(dirs []string, key, reason string, until time.Time) error
 	now := time.Now().UTC()
 	for _, d := range dirs {
 		d = filepath.Clean(d)
-		pkg := ""
+		pkg, vulns := "", []string(nil)
 		if r := s.rawReport(d); r != nil {
 			found := false
 			for _, f := range r.Findings {
@@ -78,7 +83,7 @@ func (s *Store) Accept(dirs []string, key, reason string, until time.Time) error
 					if f.Kind == "malware" {
 						return ErrMalware
 					}
-					found, pkg = true, f.Pkg
+					found, pkg, vulns = true, f.Pkg, advisoryIDs(f.Advisories)
 				}
 			}
 			if !found {
@@ -89,7 +94,7 @@ func (s *Store) Accept(dirs []string, key, reason string, until time.Time) error
 			}
 		}
 		as = drop(as, d, key)
-		as = append(as, Acceptance{Dir: d, Key: key, Pkg: pkg, Reason: reason, At: now, Until: until.UTC()})
+		as = append(as, Acceptance{Dir: d, Key: key, Pkg: pkg, Vulns: vulns, Reason: reason, At: now, Until: until.UTC()})
 	}
 	return s.saveAcceptances(as)
 }
@@ -155,14 +160,54 @@ func (s *Store) applyAccepted(p *report.Project) {
 	ApplyAcceptances(p, append(FileAcceptances(p.Dir), as...))
 }
 
-// ApplyAcceptances applies the acceptances made for p.Dir (later entries win).
+// advisoryIDs lists the ids and aliases of as, each once.
+func advisoryIDs(as []report.Adv) []string {
+	var ids []string
+	for _, a := range as {
+		for _, id := range append([]string{a.ID}, a.Aliases...) {
+			if id != "" && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+// covers says whether the user knew every advisory of as when accepting. An
+// acceptance without a list (made up to 0.24.0, or written by hand) ends with an
+// advisory published after it; without a date to compare it stays in force.
+func (a Acceptance) covers(as []report.Adv) bool {
+	for _, adv := range as {
+		if len(a.Vulns) > 0 {
+			if !slices.ContainsFunc(advisoryIDs([]report.Adv{adv}), func(id string) bool { return slices.Contains(a.Vulns, id) }) {
+				return false
+			}
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339, adv.Published); err == nil && !a.At.IsZero() && t.After(a.At) {
+			return false
+		}
+	}
+	return true
+}
+
+// ApplyAcceptances applies the acceptances made for p.Dir (of those that cover
+// the finding, later entries win).
 func ApplyAcceptances(p *report.Project, as []Acceptance) {
 	now := time.Now()
-	by := map[string]Acceptance{}
+	by := map[string][]Acceptance{}
 	for _, a := range as {
 		if a.Dir == filepath.Clean(p.Dir) && now.Before(a.Until) {
-			by[a.Key] = a
+			by[a.Key] = append(by[a.Key], a)
 		}
+	}
+	find := func(key string, advisories []report.Adv) (Acceptance, bool) {
+		for _, a := range slices.Backward(by[key]) {
+			if a.covers(advisories) {
+				return a, true
+			}
+		}
+		return Acceptance{}, false
 	}
 	changed := false
 	for i := range p.Findings {
@@ -170,7 +215,7 @@ func ApplyAcceptances(p *report.Project, as []Acceptance) {
 		if f.Accepted != nil {
 			f.Group, f.Accepted, changed = f.Accepted.Group, nil, true
 		}
-		if a, ok := by[f.Key]; ok && f.Kind != "malware" {
+		if a, ok := find(f.Key, f.Advisories); ok && f.Kind != "malware" {
 			f.Accepted = &report.Accepted{Reason: a.Reason, At: a.At, Until: a.Until, Group: f.Group, File: a.File}
 			f.Group, changed = report.GroupAccepted, true
 		}
@@ -180,7 +225,7 @@ func ApplyAcceptances(p *report.Project, as []Acceptance) {
 	}
 	for _, r := range p.Risks() {
 		*r.Accepted = nil
-		if a, ok := by[r.Key]; ok && r.Key != "" {
+		if a, ok := find(r.Key, nil); ok && r.Key != "" {
 			*r.Accepted = &report.Accepted{Reason: a.Reason, At: a.At, Until: a.Until, File: a.File}
 		}
 	}

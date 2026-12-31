@@ -21,11 +21,14 @@ type AcceptFile struct {
 // FileEntry is one accepted risk; Key is the finding key shown by DepGate
 // (it includes the version, e.g. vuln:express@4.19.2).
 type FileEntry struct {
-	Key    string `json:"key"`
-	Pkg    string `json:"pkg,omitempty"`
-	Reason string `json:"reason"`
-	Until  string `json:"until"` // 2026-12-31 or RFC 3339
-	At     string `json:"at,omitempty"`
+	Key string `json:"key"`
+	Pkg string `json:"pkg,omitempty"`
+	// Vulns are the advisories of a package that are accepted (ids or aliases);
+	// without them the entry ends with an advisory published after At
+	Vulns  []string `json:"vulns,omitempty"`
+	Reason string   `json:"reason"`
+	Until  string   `json:"until"` // 2026-12-31 or RFC 3339
+	At     string   `json:"at,omitempty"`
 }
 
 // FileAcceptances reads depgate-accept.json from dir and its parent folders (up
@@ -41,12 +44,12 @@ func FileAcceptances(dir string) []Acceptance {
 			var f AcceptFile
 			if json.Unmarshal(b, &f) == nil {
 				for _, e := range f.Accepted {
-					until, ok := parseDay(e.Until, true)
+					until, ok := parseDay(e.Until)
 					if !ok || strings.TrimSpace(e.Reason) == "" || e.Key == "" || strings.HasPrefix(e.Key, "malware:") {
 						continue
 					}
-					at, _ := parseDay(e.At, false)
-					out = append(out, Acceptance{Dir: dir, Key: e.Key, Pkg: e.Pkg, Reason: strings.TrimSpace(e.Reason), At: at, Until: until, File: p})
+					at, _ := parseDay(e.At) // an advisory of the same day was known
+					out = append(out, Acceptance{Dir: dir, Key: e.Key, Pkg: e.Pkg, Vulns: e.Vulns, Reason: strings.TrimSpace(e.Reason), At: at, Until: until, File: p})
 				}
 			}
 		}
@@ -58,16 +61,13 @@ func FileAcceptances(dir string) []Acceptance {
 }
 
 // parseDay reads 2026-12-31 or an RFC 3339 time; a plain date ends at the end of that day.
-func parseDay(s string, end bool) (time.Time, bool) {
+func parseDay(s string) (time.Time, bool) {
 	s = strings.TrimSpace(s)
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t, true
 	}
 	if t, err := time.Parse("2006-01-02", s); err == nil {
-		if end {
-			t = t.Add(24*time.Hour - time.Second)
-		}
-		return t, true
+		return t.Add(24*time.Hour - time.Second), true
 	}
 	return time.Time{}, false
 }

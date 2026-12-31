@@ -434,6 +434,8 @@ type Adv struct {
 	KEV      bool     `json:"kev,omitempty"`
 	Fixed    string   `json:"fixed,omitempty"` // lowest fixed version above current
 	URL      string   `json:"url,omitempty"`
+	// Published is when the advisory came out (RFC 3339), "" when the source does not say
+	Published string `json:"published,omitempty"`
 	// what the weakness is and what it lets an attacker do (from the CWE ids)
 	Weakness []Weakness `json:"weakness,omitempty"`
 	// Details is the advisory's own description, shortened (English, as published)

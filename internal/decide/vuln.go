@@ -193,7 +193,7 @@ func vulnFinding(ctx context.Context, d *Data, it *instance, in Input, g *graph,
 	var allMal = true
 	for _, v := range it.vulns {
 		s, score := v.SeverityLevel()
-		a := report.Adv{ID: v.ID, Aliases: v.Aliases, Summary: firstLine(v.Summary, v.Details), Severity: s, CVSS: score, EPSS: d.epssOf(v), KEV: d.kevOf(v), URL: v.URL()}
+		a := report.Adv{ID: v.ID, Aliases: v.Aliases, Summary: firstLine(v.Summary, v.Details), Severity: s, CVSS: score, EPSS: d.epssOf(v), KEV: d.kevOf(v), URL: v.URL(), Published: v.Published}
 		if fx, ok := fixedAbove([]*sources.Vuln{v}, name, cur); ok {
 			a.Fixed = fx.String()
 		}

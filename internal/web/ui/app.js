@@ -396,12 +396,12 @@
     histN: ["Son {0} skan", "Last {0} scans"],
     histMove: ["Təcili işlər: {0} → {1}", "Urgent: {0} → {1}"],
     gAccepted: ["Risk qəbul edilib", "Risk accepted"],
-    help_accepted: ["Sənin bilərəkdən qəbul etdiyin risklər. Təcili sayğaca daxil deyil; müddət bitəndə və ya paketin versiyası dəyişəndə öz qrupuna qayıdır.", "Risks you chose to accept. They don't count as urgent; each goes back to its group when the period ends or the package version changes."],
+    help_accepted: ["Sənin bilərəkdən qəbul etdiyin risklər. Təcili sayğaca daxil deyil; müddət bitəndə, paketin versiyası dəyişəndə və ya yeni zəifliyi tapılanda öz qrupuna qayıdır.", "Risks you chose to accept. They don't count as urgent; each goes back to its group when the period ends, the package version changes or a new vulnerability of it is found."],
     tAccepted: ["Qəbul edilib", "Accepted"],
     hByAuto: ["avtomatik", "automatic"],
     accBtn: ["Riski qəbul et…", "Accept the risk…"],
     accTitle: ["Riski qəbul et: {0}", "Accept the risk: {0}"],
-    accHelp: ["Bu tapıntı «Risk qəbul edilib» qrupuna keçəcək və təcili sayğaca daxil olmayacaq. Silinmir: müddət bitəndə və ya {0} başqa versiyaya keçəndə yenidən görünəcək. AI agent də bunu görür və toxunmur.", "The finding moves to “Risk accepted” and stops counting as urgent. It is not deleted: it comes back when the period ends or {0} changes version. AI agents see it too and leave it alone."],
+    accHelp: ["Bu tapıntı «Risk qəbul edilib» qrupuna keçəcək və təcili sayğaca daxil olmayacaq. Silinmir: müddət bitəndə, {0} başqa versiyaya keçəndə və ya onun yeni zəifliyi tapılanda yenidən görünəcək. AI agent də bunu görür və toxunmur.", "The finding moves to “Risk accepted” and stops counting as urgent. It is not deleted: it comes back when the period ends, {0} changes version or a new vulnerability of it is found. AI agents see it too and leave it alone."],
     accReason: ["Səbəb (məcburi)", "Reason (required)"],
     accReasonPh: ["məs.: express 5-ə keçid aprelə planlaşdırılıb; açıq redirect istifadə olunmur", "e.g. the move to express 5 is planned for April; open redirects are not used"],
     accFor: ["Müddət", "For"],
@@ -1659,9 +1659,11 @@
     const seen = new Set(), list = [];
     const add = (x, pkg) => {
       const a = x && x.accepted;
+      // the advisories accepted with a package: a later one opens it again
+      const vulns = [...new Set(((x && x.advisories) || []).flatMap((v) => [v.id, ...(v.aliases || [])]))];
       if (!a || seen.has(x.key)) return;
       seen.add(x.key);
-      list.push({ key: x.key, pkg, reason: a.reason, until: String(a.until).slice(0, 10), at: a.at && !a.at.startsWith("0001") ? String(a.at).slice(0, 10) : undefined });
+      list.push({ key: x.key, pkg, vulns: vulns.length ? vulns : undefined, reason: a.reason, until: String(a.until).slice(0, 10), at: a.at && !a.at.startsWith("0001") ? String(a.at).slice(0, 10) : undefined });
     };
     for (const { report: r } of ps) {
       if (!r) continue;

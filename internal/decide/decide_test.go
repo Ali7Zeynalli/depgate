@@ -208,6 +208,18 @@ func TestDirectVulnSafestMinimum(t *testing.T) {
 	}
 }
 
+// An accepted risk without a list of advisories ends by this date.
+func TestAdvisoryCarriesItsPublicationDate(t *testing.T) {
+	f := newFake()
+	f.vuln("GHSA-ax1", "axios", "HIGH", "0", "1.12.0").Published = "2026-06-10T11:00:00Z"
+	f.versions["axios"] = old("1.11.0", "1.12.0")
+	got := run(t, f, Input{Lock: lock("npm", lockfile.Package{Name: "axios", Version: "1.11.0", Direct: true})})
+	x := got["axios@1.11.0"]
+	if len(x.Advisories) != 1 || x.Advisories[0].Published != "2026-06-10T11:00:00Z" {
+		t.Fatalf("advisories %+v", x.Advisories)
+	}
+}
+
 func TestFixOnlyInNewMajor(t *testing.T) {
 	f := newFake()
 	f.vuln("GHSA-ax1", "axios", "CRITICAL", "0", "1.12.0")

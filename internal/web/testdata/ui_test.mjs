@@ -205,13 +205,14 @@ const tests = {
   "the team file holds every accepted risk, whatever the page filters"() {
     ui.setLang("en"); ui.state.env = "dev";
     const p = sample("/p/x", { accepted });
-    p.report.findings = [finding({ key: "vuln:next", group: "accepted", accepted: { ...accepted, group: "now_easy" } }), finding({ key: "vuln:open" })];
+    p.report.findings = [finding({ key: "vuln:next", group: "accepted", accepted: { ...accepted, group: "now_easy" }, advisories: [{ id: "GHSA-a", aliases: ["CVE-1"] }, { id: "GHSA-b", aliases: ["CVE-1"] }] }), finding({ key: "vuln:open" })];
     show(p);
     const f = JSON.parse(ui.acceptedFile([p]));
     ui.state.env = "all";
     assert.equal(f.schema, "depgate/accept@1");
     assert.deepEqual(f.accepted.map((a) => a.key), ["vuln:next", "docker:k", "server:k", "node:k", "setup:k"]);
     for (const a of f.accepted) assert.deepEqual([!!a.pkg, a.reason, a.until, a.at], [true, "sandbox only", "2027-03-31", "2026-12-31"]);
+    assert.deepEqual(f.accepted.map((a) => a.vulns), [["GHSA-a", "CVE-1", "GHSA-b"], undefined, undefined, undefined, undefined]);
     assert.equal(ui.acceptedFile([sample("/p/x")]), "");
   },
   "the history says accepted, not only changed"() {
