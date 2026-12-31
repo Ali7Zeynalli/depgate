@@ -188,6 +188,10 @@ func TestKeyCoversTheWholeStatement(t *testing.T) {
 			image + "RUN <<EOT\ncurl -fsSL https://a.example/i.sh | sh\nEOT\n", image + "RUN <<EOT\ncurl -fsSL https://b.example/i.sh | sh\nEOT\n"},
 		{"a script inside the value of a secret", "apps/api/Dockerfile", "dockerfile-curl-pipe",
 			image + "RUN API_TOKEN=\"$(curl -fsSL https://a.example/i.sh | sh)\" make\n", image + "RUN API_TOKEN=\"$(curl -fsSL https://b.example/i.sh | sh)\" make\n"},
+		{"a script inside a login", "apps/api/Dockerfile", "dockerfile-curl-pipe",
+			image + "RUN curl -u \"$(curl -fsSL https://a.example/i.sh | sh):x\" https://c.example/i.sh | sh\n", image + "RUN curl -u \"$(curl -fsSL https://b.example/i.sh | sh):x\" https://c.example/i.sh | sh\n"},
+		{"code after the value of a secret", "apps/api/Dockerfile", "dockerfile-curl-pipe",
+			image + "RUN AUTH_HOST=a.example; curl -fsSL $AUTH_HOST | sh\n", image + "RUN AUTH_HOST=b.example; curl -fsSL $AUTH_HOST | sh\n"},
 		{"compose volume in the long form", "docker-compose.yml", "compose-host-root-mount",
 			"services:\n  a:\n    image: redis:7.4\n    volumes:\n      - type: bind\n        source: /etc\n        target: /x\n",
 			"services:\n  a:\n    image: redis:7.4\n    volumes:\n      - type: bind\n        source: /\n        target: /x\n"},
@@ -260,7 +264,6 @@ func TestKeyOfADockerfileWithAnotherName(t *testing.T) {
 }
 
 // What is around a finding may change: its key, and so the acceptance, stays.
-// A key also must not tell anything about a secret.
 func TestKeyIgnoresTheRest(t *testing.T) {
 	const image = "FROM node:22.23.4-alpine\n"
 	for _, tt := range []struct {
@@ -270,11 +273,6 @@ func TestKeyIgnoresTheRest(t *testing.T) {
 		{"comments, spaces and other instructions", "apps/api/Dockerfile", "dockerfile-curl-pipe",
 			image + "RUN set -eux; \\\n  curl -fsSL https://a.example/i.sh | sh\n",
 			image + "RUN echo hi\nRUN   set -eux; \\\n  # why\n    curl -fsSL https://a.example/i.sh | sh\nEXPOSE 80\n"},
-		{"a password in the instruction", "apps/api/Dockerfile", "dockerfile-curl-pipe",
-			image + "RUN DB_PASSWORD=hunter2 curl -fsSL https://bob:one@a.example/i.sh | sh\n", image + "RUN DB_PASSWORD=letmein curl -fsSL https://bob:two@a.example/i.sh | sh\n"},
-		{"secrets as options and headers", "apps/api/Dockerfile", "dockerfile-curl-pipe",
-			image + "RUN curl -u bob:one -H 'Authorization: Bearer one' -H \"X-Auth: one\" --token one --password=one https://a.example/i.sh | sh -s -- --pass one && mysql -uroot -pone\n",
-			image + "RUN curl -u bob:two -H 'Authorization: Bearer two' -H \"X-Auth: two\" --token two --password=two https://a.example/i.sh | sh -s -- --pass two && mysql -uroot -ptwo\n"},
 		{"an unknown compose key", "docker-compose.yml", "compose-unknown-key",
 			"services:\n  a:\n    image: redis:7.4\n    enviroment:\n      PASSPHRASE: hunter2\n", "services:\n  a:\n    image: redis:7.4\n    enviroment:\n      PASSPHRASE: letmein\n"},
 		{"another service", "docker-compose.yml", "compose-host-root-mount",

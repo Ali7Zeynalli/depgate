@@ -87,7 +87,8 @@ func setKeys(dir, root string, p *report.Project) {
 }
 
 // statement is the text of the file that d is about. A finding about a secret
-// has none: its name is one of the facts, and the value must not get into a key.
+// has none: little more than the value is unknown there, so it could be guessed
+// from the key. Its name is one of the facts.
 func statement(d *report.DockerIssue, lines []string) string {
 	if strings.Contains(d.Rule, "secret") {
 		return ""
@@ -99,9 +100,11 @@ func statement(d *report.DockerIssue, lines []string) string {
 	if s == "" && d.Line >= 1 && d.Line <= len(lines) {
 		s = lines[d.Line-1]
 	}
-	// keys are shared in depgate-accept.json, and a weak password could be
-	// guessed from its hash
-	return docker.WithoutSecrets(s)
+	// Nothing is taken out, not even what looks like a password in a RUN: every
+	// rule for that also hid changes of the code around it. The text is in the
+	// repository that depgate-accept.json is in; without the repository, a guess
+	// needs all the rest of the statement to the letter.
+	return s
 }
 
 // hash is "#" and a short fingerprint of what a finding is about, whatever the
