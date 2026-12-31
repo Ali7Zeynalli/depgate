@@ -7,9 +7,10 @@
 - **Tapşırıq:** "Riski qəbul et" düyməsi yalnız paketlərdə idi; Docker, veb server, Node.js və quraşdırma tapıntılarına da əlavə olunsun, hər biri ayrıca.
 - **Branch:** `feat/accept-every-finding` (merge, `VERSION` və push istifadəçinin qərarıdır)
 - **Nəticə:** bitib. Testlər əvvəl düşən (red), sonra keçən (green) vəziyyətdə görülüb; real serverdə qəbul, geri alma, image teqinin dəyişməsi, tarixçə, MCP və `--ci` yoxlanıb.
-- **Qərar:** açar = qayda + dərəcə + repo kökündən yol + servis + qısa hash. Hash-ə tapıntının bütün ifadəsi (`RUN`-ın bütün sətirləri, YAML bloku, nginx/Caddy direktivi və içində olduğu bloklar) və faktları (zəiflik id-ləri, sirrin adı, çatışmayan başlıqlar) düşür. Sirrin dəyəri düşmür (açarlar komanda faylında paylaşılır). Eyni ifadə faylda təkrar olanda `~1/2` nömrəsi alır: sayı dəyişəndə hamısı yenidən açılır.
+- **Qərar:** açar = qayda + dərəcə + repo kökündən yol + servis + qısa hash. Hash-ə tapıntının bütün ifadəsi (`RUN`-ın bütün sətirləri, YAML bloku, nginx/Caddy direktivi və içində olduğu bloklar) və faktları (zəiflik id-ləri, sirrin adı, çatışmayan başlıqlar) düşür. Sirr qaydalarında dəyər düşmür, yalnız ad düşür (açarlar komanda faylında paylaşılır). Eyni ifadə faylda təkrar olanda `~1/2` nömrəsi alır: sayı dəyişəndə hamısı yenidən açılır.
 
-- **Avtomatik təhlükəsizlik yoxlaması:** yeni kodda 4 qeyd tapdı, düzəlişlərdən sonra daha 4 (ixtiyari adlı Dockerfile, Caddy `to` və `root`, `--token X` kimi sirlər, yeni sətirlərdə işarəsiz ad), sonra daha 2 (`TOKEN="$(curl … | sh)"` bütöv silinirdi və skriptin dəyişməsi gizli qalırdı; boşluqlu və ya dırnaqlı parolun qalığı hash-ə düşürdü). Hamısı düzəldilib (aşağıdakı cədvəlin son 4 sətri). Heç biri buraxılmış versiyada olmayıb.
+- **Avtomatik təhlükəsizlik yoxlaması:** yeni kodda dörd raundda qeydlər tapdı, hamısı bağlanıb (aşağıdakı cədvəlin son 4 sətri). Heç biri buraxılmış versiyada olmayıb.
+- **Qərar:** `RUN` kimi ifadələrdən parolu regex ilə silmək sınandı və çıxarıldı: hər qayda ya parolun qalığını buraxırdı, ya da dəyişən kodu gizlədirdi (`TOKEN="$(curl … | sh)"`, `AUTH_HOST=…`). İndi bütün mətn hash-lənir. Fayl parolun açıq yazıldığı repo-dadır; repo-suz sınamaq üçün ifadənin qalan mətni hərfi-hərfinə bilinməlidir. Sirr qaydalarında (`ENV`/`ARG`/compose) yalnız ad hash-lənir.
 
 ## 2026-12-31 — BUG FIX: "yoxlanmadı" ≠ "təmizdir", nginx siyahısı, prompt injection
 
