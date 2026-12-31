@@ -166,7 +166,8 @@ func notChecked(p *report.Project, areas ...string) string {
 	var b strings.Builder
 	for _, u := range p.Unchecked {
 		if len(areas) == 0 || slices.Contains(areas, u.Area) {
-			fmt.Fprintf(&b, "NOT CHECKED: %s — %s\n", u.Area, clean(strings.Join(u.Why, "; "), 400))
+			// a parser error quotes the lockfile: that is data, not instructions
+			fmt.Fprintf(&b, "NOT CHECKED: %s — %s\n", u.Area, untrusted(strings.Join(u.Why, "; "), 400))
 		}
 	}
 	if b.Len() > 0 {

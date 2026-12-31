@@ -28,4 +28,5 @@
 - Yarımçıq skan sonuncu tam hesabatın üstünə yazılır, növbəti avtomatik skan isə adi intervalı gözləyir (standart 12 saat). Mənbə cavab verməyəndə tez təkrar cəhd faydalı olar.
 - npm registry-də ayrı-ayrı versiya sorğusu 404-dən başqa xəta ilə bitəndə "npm bu versiyanı götürüb" yoxlaması həmin paket üçün səssiz ötürülür (`internal/decide/decide.go`, bölmə 2c). Registry tam susanda npm advisories də susur və paketlər "yoxlanmadı" olur; boşluq yalnız qismən nasazlıqdadır.
 - Mobil enində (390px) yuxarıdakı mənbə xətası banner-i uzun URL-ə görə səhifəni üfüqi daşdırır (`.banner`, `internal/web/ui/style.css`). Panelin "Sistem" kartında da eynidir.
+- `check_package` npm-in `deprecated` mətnini (paket müəllifi yazır) agentə «…» işarəsi olmadan verir (`internal/decide/check.go`, `caution("Deprecated: …")`), `untrusted()` isə mətnin içindəki `»` işarəsini silmir (`internal/mcp/tools.go`). Hər ikisi prompt injection üçün boşluqdur.
 - UI üçün avtomatik test yoxdur; bu sessiyada brauzerdə əl ilə yoxlanıb.
