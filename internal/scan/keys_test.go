@@ -203,6 +203,17 @@ func TestKeyCoversTheWholeStatement(t *testing.T) {
 			"server {\n  listen 443 ssl;\n  server_name old.example.com;\n}\n", "server {\n  listen 443 ssl;\n  server_name pay.example.com;\n}\n"},
 		{"one more missing header", "apps/api/nginx.conf", "nginx-missing-headers",
 			"server {\n  listen 80;\n  add_header X-Content-Type-Options nosniff always;\n  location / {\n  }\n}\n", "server {\n  listen 80;\n  location / {\n  }\n}\n"},
+		{"one more missing header in a Caddyfile", "apps/api/Caddyfile", "caddy-missing-headers",
+			"a.example.com {\n  header X-Content-Type-Options nosniff\n  respond ok\n}\n", "a.example.com {\n  respond ok\n}\n"},
+		{"another upstream on its own line", "apps/api/Caddyfile", "caddy-insecure-upstream",
+			"a.example.com {\n  reverse_proxy {\n    to https://10.0.0.1\n    transport http {\n      tls_insecure_skip_verify\n    }\n  }\n}\n",
+			"a.example.com {\n  reverse_proxy {\n    to https://b.example\n    transport http {\n      tls_insecure_skip_verify\n    }\n  }\n}\n"},
+		{"another folder is listed by Caddy", "apps/api/Caddyfile", "caddy-browse",
+			"a.example.com {\n  root * /srv/public\n  file_server browse\n}\n", "a.example.com {\n  root * /\n  file_server browse\n}\n"},
+		{"a Caddyfile without braces", "apps/api/Caddyfile", "caddy-browse",
+			"a.example.com\nroot * /srv/public\nfile_server browse\n", "a.example.com\nroot * /\nfile_server browse\n"},
+		{"another folder is listed by nginx", "apps/api/nginx.conf", "nginx-autoindex",
+			"server {\n  listen 80;\n  location /pub {\n    root /srv;\n    autoindex on;\n  }\n}\n", "server {\n  listen 80;\n  location /pub {\n    root /;\n    autoindex on;\n  }\n}\n"},
 		{"another upstream", "apps/api/Caddyfile", "caddy-insecure-upstream",
 			"a.example.com {\n  reverse_proxy https://10.0.0.1 {\n    transport http {\n      tls_insecure_skip_verify\n    }\n  }\n}\n",
 			"a.example.com {\n  reverse_proxy https://b.example {\n    transport http {\n      tls_insecure_skip_verify\n    }\n  }\n}\n"},
@@ -227,6 +238,25 @@ func TestKeyCoversTheWholeStatement(t *testing.T) {
 	}
 }
 
+// A Dockerfile can have any name when a compose file builds it.
+func TestKeyOfADockerfileWithAnotherName(t *testing.T) {
+	r := newRepo(t)
+	r.write("docker-compose.yml", "services:\n  a:\n    build:\n      context: apps/api\n      dockerfile: image.build\n")
+	key := func(host, base string) (pipe, eol string) {
+		r.write("apps/api/image.build", "FROM --platform=linux/amd64 \\\n"+base+"\nRUN set -eux && \\\n  curl -fsSL https://"+host+"/i.sh | sh; true\n")
+		p := r.scan("api")
+		return issue(t, p.Docker, "dockerfile-curl-pipe").Key, issue(t, p.Server, "nginx-vulnerable").Key
+	}
+	r.f.NginxHTML = `<ul><li><p>Issue<br><a href="#">CVE-2026-0001</a><br>Not vulnerable: 1.31.0+<br>Vulnerable: 1.1.3-1.30.9</p></li></ul>`
+	pipe, img := key("a.example", "nginx:1.25.3")
+	if p, i := key("b.example", "nginx:1.25.3"); p == pipe || i != img {
+		t.Errorf("another script: %q → %q, the image is the same: %q → %q", pipe, p, img, i)
+	}
+	if p, i := key("a.example", "nginx:1.25.4"); p != pipe || i == img {
+		t.Errorf("another image: %q → %q, the script is the same: %q → %q", img, i, pipe, p)
+	}
+}
+
 // What is around a finding may change: its key, and so the acceptance, stays.
 // A key also must not tell anything about a secret.
 func TestKeyIgnoresTheRest(t *testing.T) {
@@ -240,6 +270,9 @@ func TestKeyIgnoresTheRest(t *testing.T) {
 			image + "RUN echo hi\nRUN   set -eux; \\\n  # why\n    curl -fsSL https://a.example/i.sh | sh\nEXPOSE 80\n"},
 		{"a password in the instruction", "apps/api/Dockerfile", "dockerfile-curl-pipe",
 			image + "RUN DB_PASSWORD=hunter2 curl -fsSL https://bob:one@a.example/i.sh | sh\n", image + "RUN DB_PASSWORD=letmein curl -fsSL https://bob:two@a.example/i.sh | sh\n"},
+		{"secrets as options and headers", "apps/api/Dockerfile", "dockerfile-curl-pipe",
+			image + "RUN curl -u bob:one -H 'Authorization: Bearer one' -H \"X-Auth: one\" --token one --password=one https://a.example/i.sh | sh -s -- --pass one && mysql -uroot -pone\n",
+			image + "RUN curl -u bob:two -H 'Authorization: Bearer two' -H \"X-Auth: two\" --token two --password=two https://a.example/i.sh | sh -s -- --pass two && mysql -uroot -ptwo\n"},
 		{"an unknown compose key", "docker-compose.yml", "compose-unknown-key",
 			"services:\n  a:\n    image: redis:7.4\n    enviroment:\n      PASSPHRASE: hunter2\n", "services:\n  a:\n    image: redis:7.4\n    enviroment:\n      PASSPHRASE: letmein\n"},
 		{"another service", "docker-compose.yml", "compose-host-root-mount",
@@ -296,13 +329,20 @@ func TestNewVulnerabilityChangesTheKey(t *testing.T) {
 			t.Errorf("%s: a new vulnerability has the key of the accepted one: %q", what, k)
 		}
 	}
-	// the end of life is a new fact too, also when an update was already due
-	eol := func(days int) string {
-		p := &report.Project{Node: &report.Node{Version: "22.1.0", Need: report.NeedNow, DaysToEOL: &days}}
+	// one more whose details cannot be read is there all the same
+	before = keys()
+	r.f.OSVQuery["Go|github.com/caddyserver/caddy/v2|2.7.6"] = append(r.f.OSVQuery["Go|github.com/caddyserver/caddy/v2|2.7.6"], "GO-2026-0003")
+	if k := keys()["caddy"]; k == before["caddy"] {
+		t.Errorf("a vulnerability without details has the key of the accepted ones: %q", k)
+	}
+	// a newer security release and the end of life are new facts too, also when an
+	// update was already due
+	node := func(fix string, days int) string {
+		p := &report.Project{Node: &report.Node{Version: "22.1.0", Need: report.NeedNow, SecurityFix: fix, DaysToEOL: &days}}
 		setKeys(r.dir, r.dir, p)
 		return p.Node.Key
 	}
-	if eol(100) != eol(20) || eol(20) == eol(-1) {
-		t.Errorf("end of life: %q %q %q", eol(100), eol(20), eol(-1))
+	if a, b, c, d := node("22.2.0", 100), node("22.2.0", 20), node("22.2.0", -1), node("22.3.0", 100); a != b || b == c || a == d {
+		t.Errorf("only time passed: %q %q; end of life %q; security release %q", a, b, c, d)
 	}
 }

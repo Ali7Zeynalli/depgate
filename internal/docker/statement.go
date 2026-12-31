@@ -10,29 +10,30 @@ import (
 // Statement is everything a finding at line (1-based) of a file is about, on
 // more lines than its first one: a Dockerfile instruction with its continuation
 // lines and here-document, or a YAML entry with what is nested in it and the
-// entries it is in (which container, which volume list). "" for other files.
+// entries it is in (which container, which volume list). "" when there is none.
+// A Dockerfile can have any name (compose says which one it builds), so every
+// file that is not YAML is read as one.
 func Statement(file, rule string, lines []string, line int) string {
 	name := filepath.Base(file)
-	switch ext := filepath.Ext(name); {
-	case isDockerfile(name):
+	ext := filepath.Ext(name)
+	if (ext != ".yml" && ext != ".yaml") || isDockerfile(name) || strings.HasPrefix(rule, "dockerfile-") {
 		for _, in := range parseDockerfile(strings.Join(lines, "\n")) {
 			if in.Line == line {
 				return in.Cmd + " " + in.Args
 			}
 		}
-	case ext != ".yml" && ext != ".yaml":
-	case rule == "k8s-hostpath": // one finding for all of them in the file
-		var all []string
-		for i, l := range lines {
-			if k8sHostPthRe.MatchString(l) {
-				all = append(all, yamlStatement(rule, lines, i+1))
-			}
-		}
-		return strings.Join(all, "\n")
-	default:
+		return ""
+	}
+	if rule != "k8s-hostpath" {
 		return yamlStatement(rule, lines, line)
 	}
-	return ""
+	var all []string // one finding stands for all of them in the file
+	for i, l := range lines {
+		if k8sHostPthRe.MatchString(l) {
+			all = append(all, yamlStatement(rule, lines, i+1))
+		}
+	}
+	return strings.Join(all, "\n")
 }
 
 func yamlStatement(rule string, lines []string, line int) string {
@@ -74,22 +75,40 @@ func yamlStatement(rule string, lines []string, line int) string {
 	return strings.Join(out, "\n")
 }
 
-var (
-	imageLineRe = regexp.MustCompile(`^(- +)?image: *[^ ]`)
-	// NAME=value and "NAME": value, where the name says that it is a secret; an
-	// address stays, its user and password do not
-	secretValueRe = regexp.MustCompile(`([\w.-]*` + secretKeyRe.String() + `[\w.-]*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"',;|&]+)`)
-	urlUserRe     = regexp.MustCompile(`://[^/\s"'@]+@`)
-)
+var imageLineRe = regexp.MustCompile(`^(- +)?image: *[^ ]`)
 
-// WithoutSecrets drops the values of passwords, tokens and the like from s.
+// secretParts find values that must not get out: what stays is the first group,
+// the value is the last one.
+var secretParts = func() (out []*regexp.Regexp) {
+	const value = `("[^"]*"|'[^']*'|[^\s"',;|&]+)`
+	name := `[\w.-]*(?:PASS|PWD|AUTH|CREDENTIAL|` + secretKeyRe.String() + `)[\w.-]*`
+	for _, s := range []string{
+		`(://)([^/\s"'@]+@)`, // https://user:password@host
+		`(\bauthorization["']?[ \t=:]+)((?:(?:bearer|basic|token|digest)[ \t]+)?[^\s"',;|&]+)`,
+		// NAME=value, NAME: value, "NAME":value, but not the tag of an image: name:tag
+		`(` + name + `(?:["']?[ \t]*=[ \t]*|["'][ \t]*:[ \t]*|[ \t]*:[ \t]+))` + value,
+		`(-H[ \t]*["']?` + name + `:)` + value,
+		`(\s--?` + name + `[ \t]+)("[^"]*"|'[^']*'|[^\s"'-]\S*)`, // --name value
+		`(\s(?:-u|--user|--proxy-user)[ \t=]*["']?[^\s:"']+:)([^\s"']+)`,
+		`(\bmysql\S*[ \t](?:[^;|&\n]*[ \t])?-p)([^\s-]\S*)`,
+		`(\bsshpass[ \t]+-p)([ \t]*\S+)`,
+	} {
+		out = append(out, regexp.MustCompile(`(?i)`+s))
+	}
+	return out
+}()
+
+// WithoutSecrets drops the values of passwords, tokens and the like from s, as
+// far as their name, option or place tells what they are. An address stays.
 func WithoutSecrets(s string) string {
-	s = urlUserRe.ReplaceAllString(s, "://")
-	return secretValueRe.ReplaceAllStringFunc(s, func(m string) string {
-		p := secretValueRe.FindStringSubmatch(m)
-		if v := strings.TrimLeft(p[3], `"'`); strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") {
-			return m
-		}
-		return p[1]
-	})
+	for _, re := range secretParts {
+		s = re.ReplaceAllStringFunc(s, func(m string) string {
+			p := re.FindStringSubmatch(m)
+			if v := strings.ToLower(strings.TrimLeft(p[len(p)-1], `"'`)); strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") {
+				return m
+			}
+			return p[1]
+		})
+	}
+	return s
 }

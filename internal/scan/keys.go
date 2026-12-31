@@ -92,9 +92,9 @@ func statement(d *report.DockerIssue, lines []string) string {
 	if strings.Contains(d.Rule, "secret") {
 		return ""
 	}
-	s := docker.Statement(d.File, d.Rule, lines, d.Line)
+	s := webserver.Statement(d.Rule, lines, d.Line)
 	if s == "" {
-		s = webserver.Statement(d.Rule, lines, d.Line)
+		s = docker.Statement(d.File, d.Rule, lines, d.Line)
 	}
 	if s == "" && d.Line >= 1 && d.Line <= len(lines) {
 		s = lines[d.Line-1]
