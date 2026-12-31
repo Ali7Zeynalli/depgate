@@ -235,7 +235,8 @@ func (m *Manager) askGitHub(ctx context.Context) error {
 }
 
 // Accept records that the user accepts a finding's risk in dirs for days days.
-func (m *Manager) Accept(dirs []string, key, reason string, days int) error {
+// seen: the advisories the user was shown (see store.Accept).
+func (m *Manager) Accept(dirs []string, key, reason string, days int, seen ...string) error {
 	if m.ro != nil {
 		return ErrReadOnly
 	}
@@ -247,8 +248,10 @@ func (m *Manager) Accept(dirs []string, key, reason string, days int) error {
 			return ErrOutside
 		}
 	}
-	err := m.Store.Accept(dirs, key, reason, time.Now().Add(time.Duration(days)*24*time.Hour))
+	err := m.Store.Accept(dirs, key, reason, time.Now().Add(time.Duration(days)*24*time.Hour), seen...)
 	switch err {
+	case store.ErrNewVuln:
+		return newErr("bu vaxt ərzində paketin yeni zəifliyi tapılıb: pəncərəni bağla, ona bax və yenidən qəbul et", "a new vulnerability of the package was found in the meantime: close this window, look at it and accept again")
 	case store.ErrNoReason:
 		return newErr("səbəb yaz", "write a reason")
 	case store.ErrMalware:

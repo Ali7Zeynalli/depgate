@@ -1612,6 +1612,8 @@
   }
 
   // ---------- accepted risk ----------
+  // the ids and aliases of the advisories of these findings, each once
+  const advisoryIds = (fs) => [...new Set(fs.flatMap((f) => (f && f.advisories) || []).flatMap((v) => [v.id, ...(v.aliases || [])]))];
   function acceptBlock(f, dirs) {
     if (st.readOnly) return null;
     const a = f.accepted;
@@ -1626,7 +1628,9 @@
     }
     if (f.group === "ok") return null;
     if (f.kind === "malware") return null;
-    return el("div", { class: "accrow" }, el("button", { class: "small ghost acc", onclick: () => openAccept({ name: f.pkg + " " + f.current, title: f.title, help: t("accHelp", f.pkg) }, [{ dirs, key: f.key }]) }, t("accBtn")));
+    // what this page shows now: a scan in the background may find more before the click
+    const seen = advisoryIds([f, ...(st.projects || []).filter((p) => dirs.includes(p.dir)).flatMap((p) => ((p.report && p.report.findings) || []).filter((x) => x.key === f.key))]);
+    return el("div", { class: "accrow" }, el("button", { class: "small ghost acc", onclick: () => openAccept({ name: f.pkg + " " + f.current, title: f.title, help: t("accHelp", f.pkg) }, [{ dirs, key: f.key, seen }]) }, t("accBtn")));
   }
   // every project that has this finding: the compose file of a whole repository is one file
   const issueDirs = (d) => (st.projects || []).filter((p) => p.report && [...(p.report.docker || []), ...(p.report.server || [])]
@@ -1660,7 +1664,7 @@
     const add = (x, pkg) => {
       const a = x && x.accepted;
       // the advisories accepted with a package: a later one opens it again
-      const vulns = [...new Set(((x && x.advisories) || []).flatMap((v) => [v.id, ...(v.aliases || [])]))];
+      const vulns = advisoryIds([x]);
       if (!a || seen.has(x.key)) return;
       seen.add(x.key);
       list.push({ key: x.key, pkg, vulns: vulns.length ? vulns : undefined, reason: a.reason, until: String(a.until).slice(0, 10), at: a.at && !a.at.startsWith("0001") ? String(a.at).slice(0, 10) : undefined });
@@ -1697,7 +1701,7 @@
       if (!reason.value.trim()) { reason.focus(); return; }
       save.disabled = true;
       try { const s2 = await acceptEach(targets, { reason: reason.value, days: +days.value }); close(); setState(s2); toast(t("accDone")); }
-      catch (e) { save.disabled = false; toast(t("error", e.message)); }
+      catch (e) { save.disabled = false; toast(t("error", e.message)); load().catch(() => {}); } // the page may be older than the answer
     } }, t("accSave"));
     const dlg = el("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": t("accTitle", r.name) },
       el("div", { class: "mhead" }, el("div", { class: "h3" }, t("accTitle", r.name)), el("div", { class: "quiet" }, r.help)),

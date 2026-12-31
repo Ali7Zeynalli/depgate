@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -105,6 +106,35 @@ func TestNewAdvisoryEndsTheAcceptance(t *testing.T) {
 	}
 	if !accepted() {
 		t.Error("the user accepted all three")
+	}
+}
+
+// A scan in the background can find something while the user reads the page.
+func TestAcceptOnlyWhatWasSeen(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "vuln:a@1.0.0"
+	for dir, as := range map[string][]report.Adv{"/w/one": {{ID: "GHSA-a", Aliases: []string{"CVE-1"}}}, "/w/two": {{ID: "GHSA-a", Aliases: []string{"CVE-1"}}, {ID: "GHSA-b"}}} {
+		if err := s.SaveReport(&report.Project{Dir: dir, Findings: []report.Finding{{Key: key, Kind: "vuln", Pkg: "a", Advisories: as}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	both, until := []string{"/w/one", "/w/two"}, time.Now().Add(time.Hour)
+	if err := s.Accept(both, key, "x", until, "CVE-1"); err != ErrNewVuln {
+		t.Errorf("GHSA-b was not seen: %v", err)
+	}
+	if as := s.Acceptances(""); len(as) != 0 {
+		t.Errorf("nothing may be accepted: %+v", as)
+	}
+	if err := s.Accept(both, key, "x", until, "GHSA-a", "GHSA-b", "GHSA-gone"); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range s.Acceptances("") {
+		if slices.Contains(a.Vulns, "GHSA-gone") || !slices.Contains(a.Vulns, "GHSA-a") {
+			t.Errorf("%s: %v", a.Dir, a.Vulns)
+		}
 	}
 }
 

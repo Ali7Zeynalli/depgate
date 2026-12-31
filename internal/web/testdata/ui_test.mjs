@@ -51,7 +51,7 @@ const last = src.lastIndexOf("  start().catch(");
 assert.ok(last > 0, "app.js no longer ends with start().catch(…): adapt this test");
 const ui = {};
 new Function("ui", src.slice(0, last) +
-  "Object.assign(ui, { D, promptFor, projectCtx, projectView, folderView, groupsOf, dashboardView, healthCard, uncheckedBox, stackRows, acceptedFile, rulesFor, agentTask, itemList, workPanel, state, setSt: (v) => { st = v; }, setLang: (l) => { lang = l; } });\n})();")(ui);
+  "Object.assign(ui, { D, promptFor, projectCtx, projectView, folderView, groupsOf, dashboardView, healthCard, uncheckedBox, stackRows, acceptedFile, acceptBlock, rulesFor, agentTask, itemList, workPanel, state, setSt: (v) => { st = v; }, setLang: (l) => { lang = l; } });\n})();")(ui);
 
 // ---------- the tests ----------
 const say = { az: "mətn", en: "text" };
@@ -203,6 +203,28 @@ const tests = {
       show(sample("/p/x", {}, ""));
       assert.equal(press(ui.projectView(page.projects[0]), "accBtn").length, 0, `${tab}: no key`);
     }
+  },
+  async "accepting a package says which vulnerabilities the user saw"() {
+    ui.setLang("en");
+    const next = (...advisories) => project({ findings: [finding({ key: "vuln:next", advisories })] });
+    show(next({ id: "GHSA-a", aliases: ["CVE-1"] }, { id: "GHSA-b" }));
+    const block = ui.acceptBlock(page.projects[0].report.findings[0], ["/p/x"]);
+    sent.length = 0; document.body.kids = [];
+    show(next({ id: "GHSA-a" }, { id: "GHSA-c" })); // a scan in the background, after the page was drawn
+    press(block, "accBtn")[0].on.click();
+    const [dlg] = document.body.all((k) => k.attrs.role === "dialog");
+    dlg.all((k) => k.tag === "textarea")[0].value = "why";
+    await press(dlg, "accSave")[0].on.click();
+    assert.deepEqual(sent.map((s) => [s.key, s.seen]), [["vuln:next", ["GHSA-a", "CVE-1", "GHSA-b"]]]);
+    // in a folder: what every project shows
+    const two = [next({ id: "GHSA-a" }), { ...next({ id: "GHSA-b" }), dir: "/p/y" }];
+    show(...two);
+    sent.length = 0; document.body.kids = [];
+    press(ui.acceptBlock(two[0].report.findings[0], ["/p/x", "/p/y"]), "accBtn")[0].on.click();
+    const [both] = document.body.all((k) => k.attrs.role === "dialog");
+    both.all((k) => k.tag === "textarea")[0].value = "why";
+    await press(both, "accSave")[0].on.click();
+    assert.deepEqual(sent.map((s) => s.seen), [["GHSA-a", "GHSA-b"]]);
   },
   async "a file shared by two projects is accepted once for both"() {
     ui.setLang("en"); ui.state.tab = "docker";

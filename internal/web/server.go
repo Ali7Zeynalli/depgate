@@ -42,7 +42,7 @@ type Backend interface {
 	History(dir string, only bool) (*app.History, error)
 	ClearHistory(dir string) error
 	SetRescanHours(h int) error
-	Accept(dirs []string, key, reason string, days int) error
+	Accept(dirs []string, key, reason string, days int, seen ...string) error
 	Unaccept(dirs []string, key string) error
 	CheckUpdate(ctx context.Context) (*app.Update, error)
 	SetEnvMark(dir, file, env string) error
@@ -268,6 +268,7 @@ func (s *Server) Handler() http.Handler {
 		var req struct {
 			Dirs   []string `json:"dirs"`
 			Key    string   `json:"key"`
+			Seen   []string `json:"seen"` // the advisories the page showed
 			Reason string   `json:"reason"`
 			Days   int      `json:"days"`
 			Remove bool     `json:"remove"`
@@ -283,7 +284,7 @@ func (s *Server) Handler() http.Handler {
 		if req.Remove {
 			err = s.B.Unaccept(req.Dirs, req.Key)
 		} else {
-			err = s.B.Accept(req.Dirs, req.Key, req.Reason, req.Days)
+			err = s.B.Accept(req.Dirs, req.Key, req.Reason, req.Days, req.Seen...)
 		}
 		if err != nil {
 			writeErr(w, err)

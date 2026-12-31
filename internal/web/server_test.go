@@ -18,6 +18,7 @@ func init() { auth.Iterations = 1000 }
 type fakeBackend struct {
 	scanned []string
 	added   string
+	seen    []string
 }
 
 func (f *fakeBackend) State() app.State {
@@ -38,14 +39,17 @@ func (f *fakeBackend) Remove(string) error { return app.ErrReadOnly }
 func (f *fakeBackend) History(d string, _ bool) (*app.History, error) {
 	return &app.History{Dir: d, Projects: []app.ProjectHistory{}}, nil
 }
-func (f *fakeBackend) ClearHistory(string) error                  { return app.ErrReadOnly }
-func (f *fakeBackend) SetRescanHours(int) error                   { return app.ErrReadOnly }
-func (f *fakeBackend) Accept([]string, string, string, int) error { return app.ErrReadOnly }
-func (f *fakeBackend) Unaccept([]string, string) error            { return app.ErrReadOnly }
-func (f *fakeBackend) SetEnvMark(string, string, string) error    { return app.ErrReadOnly }
-func (f *fakeBackend) News() (*app.NewsView, error)               { return &app.NewsView{}, nil }
-func (f *fakeBackend) MarkNews([]string, bool, bool) error        { return app.ErrReadOnly }
-func (f *fakeBackend) RefreshNews(context.Context) error          { return app.ErrReadOnly }
+func (f *fakeBackend) ClearHistory(string) error { return app.ErrReadOnly }
+func (f *fakeBackend) SetRescanHours(int) error  { return app.ErrReadOnly }
+func (f *fakeBackend) Accept(_ []string, _, _ string, _ int, seen ...string) error {
+	f.seen = seen
+	return nil
+}
+func (f *fakeBackend) Unaccept([]string, string) error         { return app.ErrReadOnly }
+func (f *fakeBackend) SetEnvMark(string, string, string) error { return app.ErrReadOnly }
+func (f *fakeBackend) News() (*app.NewsView, error)            { return &app.NewsView{}, nil }
+func (f *fakeBackend) MarkNews([]string, bool, bool) error     { return app.ErrReadOnly }
+func (f *fakeBackend) RefreshNews(context.Context) error       { return app.ErrReadOnly }
 func (f *fakeBackend) SetNewsSettings(s news.Settings) (news.Settings, error) {
 	return s, app.ErrReadOnly
 }
@@ -115,6 +119,15 @@ func TestHostCheckAndHealth(t *testing.T) {
 	e.expect(e.do("GET", "/", "", false, "evil.example:7777"), 403, "foreign host")
 	for _, h := range []string{"localhost:9999", "[::1]:7777", "depgate.lan:7777"} {
 		e.expect(e.do("GET", "/", "", false, h), 200, h)
+	}
+}
+
+func TestAcceptPassesOnWhatWasSeen(t *testing.T) {
+	e := newEnv(t)
+	e.expect(e.do("POST", "/api/auth/setup", `{"password":"correct horse"}`, true), 200, "setup")
+	e.expect(e.do("POST", "/api/accept", `{"dirs":["/p"],"key":"vuln:a@1.0.0","seen":["GHSA-a","CVE-1"],"reason":"x","days":30}`, true), 200, "accept")
+	if len(e.b.seen) != 2 || e.b.seen[0] != "GHSA-a" || e.b.seen[1] != "CVE-1" {
+		t.Errorf("seen: %v", e.b.seen)
 	}
 }
 

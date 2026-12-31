@@ -1,6 +1,8 @@
 package app
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Ali7Zeynalli/depgate/internal/report"
@@ -18,7 +20,7 @@ func TestAcceptedImageRefreshesTheNews(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := st.SaveReport(&report.Project{Dir: dir, Docker: []report.DockerIssue{{Key: "docker:image-eol:high:Dockerfile#1", File: "Dockerfile"}},
-		Findings: []report.Finding{{Key: "vuln:next@14.2.3", Kind: "vuln", Pkg: "next", Group: report.GroupNowEasy}}}); err != nil {
+		Findings: []report.Finding{{Key: "vuln:next@14.2.3", Kind: "vuln", Pkg: "next", Group: report.GroupNowEasy, Advisories: []report.Adv{{ID: "GHSA-a"}, {ID: "GHSA-b"}}}}}); err != nil {
 		t.Fatal(err)
 	}
 	m := &Manager{Store: st, newsKick: make(chan struct{}, 1)}
@@ -40,7 +42,12 @@ func TestAcceptedImageRefreshesTheNews(t *testing.T) {
 	if err := m.Unaccept(dirs, "docker:image-eol:high:Dockerfile#1"); err != nil || !kicked() {
 		t.Fatal("undone, but the news do not show it", err)
 	}
-	if err := m.Accept(dirs, "vuln:next@14.2.3", "internal", 30); err != nil || kicked() {
+	// one vulnerability came after the page was drawn: the user is told, in both languages
+	var e *Error
+	if err := m.Accept(dirs, "vuln:next@14.2.3", "internal", 30, "GHSA-a"); !errors.As(err, &e) || e.T.Az == "" || !strings.Contains(e.T.En, "new vulnerability") {
+		t.Fatal("GHSA-b was not seen", err)
+	}
+	if err := m.Accept(dirs, "vuln:next@14.2.3", "internal", 30, "GHSA-a", "GHSA-b"); err != nil || kicked() {
 		t.Fatal("packages are not in this news", err)
 	}
 }

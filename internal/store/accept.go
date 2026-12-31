@@ -32,6 +32,7 @@ type Acceptance struct {
 var (
 	ErrNoReason = errors.New("a reason is required")
 	ErrMalware  = errors.New("malware cannot be accepted")
+	ErrNewVuln  = errors.New("the package has a vulnerability that was not shown when accepting")
 )
 
 func (s *Store) acceptPath() string { return filepath.Join(s.Dir, "accepted.json") }
@@ -58,7 +59,9 @@ func (s *Store) Acceptances(dir string) []Acceptance {
 }
 
 // Accept records that the user accepts the finding key in dirs until until.
-func (s *Store) Accept(dirs []string, key, reason string, until time.Time) error {
+// seen are the advisories (ids or aliases) of a package that the user was shown;
+// ErrNewVuln, and nothing is accepted, when the last scan has another one.
+func (s *Store) Accept(dirs []string, key, reason string, until time.Time, seen ...string) error {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		return ErrNoReason
@@ -82,6 +85,9 @@ func (s *Store) Accept(dirs []string, key, reason string, until time.Time) error
 				if f.Key == key {
 					if f.Kind == "malware" {
 						return ErrMalware
+					}
+					if len(seen) > 0 && !(Acceptance{Vulns: seen}).covers(f.Advisories) {
+						return ErrNewVuln
 					}
 					found, pkg, vulns = true, f.Pkg, advisoryIDs(f.Advisories)
 				}
