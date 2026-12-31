@@ -554,7 +554,7 @@ func checkTarget(ctx context.Context, d *Data, f *report.Finding, in Input, name
 		f.Warnings = append(f.Warnings, i18n.F("Şübhəli: %s provenance ilə dərc olunub, %s isə provenance-sızdır", "Suspicious: %s was published with provenance, %s without", cur, target))
 	}
 	if cm.NpmUser.Name != "" && tm.NpmUser.Name != "" && cm.NpmUser.Name != tm.NpmUser.Name {
-		f.Warnings = append(f.Warnings, i18n.F("Diqqət: versiyanı fərqli hesab dərc edib (%s → %s)", "Note: published by a different account (%s → %s)", cm.NpmUser.Name, tm.NpmUser.Name))
+		f.Warnings = append(f.Warnings, i18n.F("Diqqət: versiyanı fərqli hesab dərc edib (%s → %s)", "Note: published by a different account (%s → %s)", report.Quote(cm.NpmUser.Name, 100), report.Quote(tm.NpmUser.Name, 100)))
 	}
 	if a, b := normRepo(cm.RepoURL()), normRepo(tm.RepoURL()); a != "" && a != b {
 		f.Warnings = append(f.Warnings, i18n.F("Şübhəli: repo linki dəyişib (%s → %s)", "Suspicious: repository URL changed (%s → %s)", quoteRepo(a), quoteRepo(b)))

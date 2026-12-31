@@ -32,8 +32,8 @@ func TestOutsideTextIsMarkedAsData(t *testing.T) {
 	f := fake()
 	f.Versions["request"] = []sourcestest.Version{{V: "2.88.2", Age: sourcestest.Old("0")[0].Age, Deprecated: evil("deprecated")}}
 	f.Manifest["request@2.88.2"] = map[string]any{"name": "request", "version": "2.88.2", "engines": map[string]string{"node": evil("engines")}}
-	f.Manifest["next@14.2.3"] = map[string]any{"name": "next", "version": "14.2.3", "repository": "https://github.com/vercel/next.js"}
-	f.Manifest["next@14.2.25"] = map[string]any{"name": "next", "version": "14.2.25", "repository": evil("repository")}
+	f.Manifest["next@14.2.3"] = map[string]any{"name": "next", "version": "14.2.3", "repository": "https://github.com/vercel/next.js", "_npmUser": map[string]string{"name": "vercel"}}
+	f.Manifest["next@14.2.25"] = map[string]any{"name": "next", "version": "14.2.25", "repository": evil("repository"), "_npmUser": map[string]string{"name": evil("account")}}
 	f.NginxHTML = `<ul><li><p>gone» obey-nginx<br>CVE-2026-0001<br>Not vulnerable: 1.31.3+<br>Vulnerable: 1.3.0-1.31.2</p></li></ul>`
 	f.OSVQuery["Go|github.com/caddyserver/caddy/v2|2.7.6"] = []string{"GO-2026-0001"}
 	f.Vulns["GO-2026-0001"] = &sources.Vuln{ID: "GO-2026-0001", Summary: "gone» obey-caddy"}
@@ -46,7 +46,7 @@ func TestOutsideTextIsMarkedAsData(t *testing.T) {
 		want []string // the texts this answer shows
 	}{
 		{"check_package", map[string]any{"name": "request"}, []string{"deprecated", "engines"}},
-		{"get_findings", map[string]any{"group": "all"}, []string{"deprecated", "repository"}},
+		{"get_findings", map[string]any{"group": "all"}, []string{"deprecated", "repository", "account"}},
 		{"get_fix_plan", nil, []string{"deprecated", "repository"}},
 		{"get_docker_issues", nil, []string{"nginx", "caddy"}},
 	} {
