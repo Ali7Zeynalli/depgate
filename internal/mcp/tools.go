@@ -251,9 +251,9 @@ func status(t target, p *report.Project) string {
 		fmt.Fprintf(&b, "\n## Web server (nginx / Caddy)\n- %d high, %d medium, %d low issues (get_docker_issues)\n", c["high"], c["medium"], c["low"])
 	}
 	if rs := p.AcceptedRisks(); len(rs) > 0 {
-		b.WriteString("\n## Accepted by the user outside the packages (leave alone)\n")
-		for _, r := range rs {
-			fmt.Fprintf(&b, "- %s%s — %s\n", r.Where, prefix(" — ", r.Title.En), acceptedNote(*r.Accepted))
+		b.WriteString("\n## Accepted risks outside the packages (leave alone)\n")
+		for _, r := range rs { // names of files and services are the repository's
+			fmt.Fprintf(&b, "- %s — %s\n", untrusted(r.Where+prefix(" — ", r.Title.En), 300), acceptedNote(*r.Accepted))
 		}
 	}
 	b.WriteString("\nNext: get_fix_plan for the full task, get_code_changes <package> for code edits, check_package before adding a package.\n")
@@ -402,7 +402,17 @@ func en(ts []i18n.T) string {
 
 // acceptedNote tells an agent to leave a finding alone, and why.
 func acceptedNote(a *report.Accepted) string {
-	return fmt.Sprintf("ACCEPTED by the user until %s (reason: %s) — do not change it unless the user asks", a.Until.Format("2006-01-02"), untrusted(a.Reason, 200))
+	return "ACCEPTED " + acceptedBy(a) + " — do not change it unless the user asks"
+}
+
+// acceptedBy says where a risk was accepted. A depgate-accept.json is a file of
+// the project: whoever can write it, an agent too, can accept risks in it.
+func acceptedBy(a *report.Accepted) string {
+	who := "by the user"
+	if a.File != "" {
+		who = "in " + untrusted(a.File, 300)
+	}
+	return fmt.Sprintf("%s until %s (reason: %s)", who, a.Until.Format("2006-01-02"), untrusted(a.Reason, 200))
 }
 
 func finding(b *strings.Builder, f report.Finding) {

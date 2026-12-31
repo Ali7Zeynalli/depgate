@@ -1949,7 +1949,7 @@
               el("span", null, t("w_" + x.id)),
               el("span", { class: "quiet small" }, x.checked ? t("wItems", done, x.items.length) + " · " + t("wChecked", fmtTime(x.checked)) : tn("wItemsN", x.items.length))),
             el("div", { class: "witems" },
-              (x.items || []).map((it) => el("div", { class: it.done ? "wdone" : "" }, (it.done ? "✓ " : x.checked ? "✗ " : "• ") + it.label)),
+              (x.items || []).map((it) => el("div", { class: it.done ? "wdone" : "" }, it.accepted ? [el("span", { class: "chip accepted" }, t("accChip")), " "] : it.done ? "✓ " : x.checked ? "✗ " : "• ", it.label)),
               x.note ? el("div", { class: "quiet small" }, t("wNote"), " ", x.note) : null));
         })));
     };

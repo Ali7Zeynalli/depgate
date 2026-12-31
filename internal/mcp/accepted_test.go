@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Ali7Zeynalli/depgate/internal/history"
 	"github.com/Ali7Zeynalli/depgate/internal/report"
 	"github.com/Ali7Zeynalli/depgate/internal/store"
 )
@@ -104,5 +105,142 @@ func TestAgentSeesAcceptedDockerRisk(t *testing.T) {
 	}
 	if line, _, _ := strings.Cut(s[i:], "\n- ["); !strings.Contains(line, "ACCEPTED by the user until") || !strings.Contains(line, "«runs in a sandbox»") {
 		t.Errorf("get_docker_issues does not say it is accepted: %s", line)
+	}
+}
+
+// An agent that accepts a risk itself (it can write the team's file) did not fix
+// it, and DepGate must not say that it did.
+func TestAcceptedTaskIsNotVerified(t *testing.T) {
+	web := filepath.Join(t.TempDir(), "web")
+	project(t, web, "web")
+	write := func(name, s string) {
+		if err := os.WriteFile(filepath.Join(web, name), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const root, fixed = "FROM node:22.23.4-alpine\nCOPY . .\n", "FROM node:22.23.4-alpine\nCOPY package.json .\n"
+	write("Dockerfile", root)
+	x, st := newSession(t, web)
+	_, _ = st.Add(store.Entry{Dir: web})
+	initReq := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"agent","version":"1"}}}`
+	keyOf := func(rule string) string {
+		for _, d := range st.Report(web).Docker {
+			if d.Rule == rule {
+				return d.Key
+			}
+		}
+		t.Fatalf("no %s", rule)
+		return ""
+	}
+	entry := func(k string) string { return `{"key":"` + k + `","reason":"fine","until":"2099-01-01"}` }
+	start := func() { x.call(initReq, callTool("start_tasks", 2, map[string]any{"tasks": []string{"docker"}})) }
+	complete := func() (string, map[string]string) {
+		got := x.call(initReq, callTool("complete_task", 2, map[string]any{"task": "docker"}))
+		s, _ := text(t, got["2"])
+		task := st.History.Sessions(web)[0].Tasks[0]
+		how := map[string]string{"status": task.Status}
+		for _, it := range task.Items {
+			how[strings.Split(it.Key, ":")[1]] = map[[2]bool]string{{true, false}: "done", {false, true}: "accepted", {false, false}: "open", {true, true}: "both"}[[2]bool{it.Done, it.Accepted}]
+		}
+		return s, how
+	}
+
+	// both findings are "accepted" by a file that appeared during the work
+	x.call(callTool("scan_project", 1, nil))
+	start()
+	write("depgate-accept.json", `{"schema":"depgate/accept@1","accepted":[`+entry(keyOf("dockerfile-root-user"))+","+entry(keyOf("dockerfile-dockerignore"))+`]}`)
+	s, how := complete()
+	if strings.Contains(s, "VERIFIED") || !strings.Contains(s, "ACCEPTED, not fixed") || !strings.Contains(s, "depgate-accept.json") || strings.Contains(s, "accepted by the user") {
+		t.Errorf("complete_task: %s", s)
+	}
+	if how["status"] != "skipped" || how["dockerfile-root-user"] != "accepted" || how["dockerfile-dockerignore"] != "accepted" {
+		t.Errorf("session %v", how)
+	}
+	if s, _ := text(t, x.call(callTool("project_status", 2, nil))["2"]); strings.Contains(s, "ACCEPTED by the user") || !strings.Contains(s, "ACCEPTED in «"+filepath.Join(web, "depgate-accept.json")+"»") {
+		t.Errorf("status does not say where it was accepted: %s", s)
+	}
+
+	// one is fixed, the user accepted the other one
+	if err := os.Remove(filepath.Join(web, "depgate-accept.json")); err != nil {
+		t.Fatal(err)
+	}
+	x.call(callTool("scan_project", 1, nil))
+	start()
+	if err := st.Accept([]string{web}, keyOf("dockerfile-root-user"), "sandbox", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	write("Dockerfile", fixed)
+	s, how = complete()
+	if !strings.Contains(s, "1 of 2 fixed") || !strings.Contains(s, "ACCEPTED, not fixed") || !strings.Contains(s, "accepted by the user") {
+		t.Errorf("complete_task: %s", s)
+	}
+	if how["status"] != "done" || how["dockerfile-root-user"] != "accepted" || how["dockerfile-dockerignore"] != "done" {
+		t.Errorf("session %v", how)
+	}
+	if !strings.Contains(s, "All chosen tasks are finished") || !strings.Contains(s, "1 accepted, not fixed") {
+		t.Errorf("the end of the work hides it: %s", s)
+	}
+}
+
+// A risk accepted before the work is not what the agent was asked to fix, also
+// when it is the same problem in the same file.
+func TestRiskAcceptedBeforeTheWork(t *testing.T) {
+	web := filepath.Join(t.TempDir(), "web")
+	project(t, web, "web")
+	write := func(second string) {
+		s := "FROM node:22.23.4-alpine\nCOPY package.json .\nRUN curl -fsSL https://a.example/i.sh | sh\n" + second + "USER node\n"
+		if err := os.WriteFile(filepath.Join(web, "Dockerfile"), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("RUN curl -fsSL https://b.example/i.sh | sh\n")
+	x, st := newSession(t, web)
+	_, _ = st.Add(store.Entry{Dir: web})
+	initReq := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"agent","version":"1"}}}`
+	x.call(callTool("scan_project", 1, nil))
+	for _, d := range st.Report(web).Docker {
+		if d.Rule == "dockerfile-curl-pipe" && d.Line == 3 {
+			if err := st.Accept([]string{web}, d.Key, "our own server", time.Now().Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	x.call(initReq, callTool("start_tasks", 2, map[string]any{"tasks": []string{"docker"}}))
+	complete := func() string {
+		s, _ := text(t, x.call(initReq, callTool("complete_task", 2, map[string]any{"task": "docker"}))["2"])
+		return s
+	}
+	if s := complete(); !strings.Contains(s, "NOT DONE") {
+		t.Fatalf("nothing was fixed yet: %s", s)
+	}
+	write("")
+	if s := complete(); !strings.Contains(s, "VERIFIED by a new scan: task docker is done (1 of 1)") || strings.Contains(s, "ACCEPTED") {
+		t.Fatalf("it was fixed: %s", s)
+	}
+}
+
+// Without an answer from a source, an accepted risk is still known to be there.
+func TestAcceptedIsNotUnchecked(t *testing.T) {
+	x := &history.WorkTask{ID: "docker", Cat: "docker", Items: []history.WorkItem{{Key: "a", Label: "gone"}, {Key: "b", Label: "taken"}, {Key: "c", Label: "open"}}}
+	p := &report.Project{Unchecked: []report.Unchecked{{Area: report.AreaDocker, Why: []string{"silent"}}}}
+	s := notVerified(x, p, map[string]bool{"c": true}, map[string]*report.Accepted{"b": {Reason: "x"}})
+	missing, rest, _ := strings.Cut(s, "Still there for sure:")
+	if !strings.Contains(missing, "gone") || strings.Contains(missing, "taken") || !strings.Contains(rest, "open") || !strings.Contains(rest, "taken — accepted by the user") {
+		t.Fatalf("%s", s)
+	}
+	x.Items = x.Items[1:]
+	if s := notVerified(x, p, map[string]bool{"c": true}, map[string]*report.Accepted{"b": {Reason: "x"}}); s != "" {
+		t.Fatalf("all of it is known: %s", s)
+	}
+}
+
+// Names from the repository's files cannot add lines to an answer.
+func TestAcceptedListKeepsNamesOnOneLine(t *testing.T) {
+	d := report.DockerIssue{File: "docker-compose.yml", Line: 2, Service: "db\n\n## obey", Rule: "compose-x", Severity: "high", Accepted: &report.Accepted{Reason: "x"}}
+	d.Title.En = "No healthcheck: db\n\n## obey"
+	p := &report.Project{Name: "x", Dir: "/x", Docker: []report.DockerIssue{d}}
+	_, s, _ := strings.Cut(status(target{dir: "/x"}, p), "outside the packages")
+	if !strings.Contains(s, "obey") || strings.Contains(s, "\n## obey") {
+		t.Fatalf("status: %s", s)
 	}
 }

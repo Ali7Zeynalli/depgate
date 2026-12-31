@@ -16,6 +16,8 @@ type WorkItem struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
 	Done  bool   `json:"done,omitempty"` // gone in DepGate's last check
+	// Accepted: still there in the last check, but its risk was accepted meanwhile
+	Accepted bool `json:"accepted,omitempty"`
 }
 
 // WorkTask is one checklist entry an agent took on.
@@ -27,6 +29,9 @@ type WorkTask struct {
 	Status  string     `json:"status"` // todo | doing | done | partial | not_done | skipped
 	Note    string     `json:"note,omitempty"`
 	Checked *time.Time `json:"checked,omitempty"` // when DepGate last verified it
+	// Accepted: the keys of the risks outside the packages that were accepted
+	// before the work started; they are not part of the task
+	Accepted []string `json:"accepted,omitempty"`
 }
 
 // WorkSession is one agent working through tasks the user chose, on one project.

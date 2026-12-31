@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -81,10 +82,7 @@ func tasksOf(p *report.Project) []taskDef {
 		if d.Severity == "low" {
 			continue
 		}
-		id := "docker"
-		if isServerRule(d.Rule) {
-			id = "server"
-		}
+		id := issueTask(d)
 		t := by[id]
 		env := ""
 		if d.Env == "dev" {
@@ -116,6 +114,14 @@ func issueKey(kind string, d report.DockerIssue) string {
 	return kind + ":" + d.Rule + ":" + d.File + ":" + d.Service
 }
 
+// issueTask is the task a Docker or web server finding belongs to.
+func issueTask(d report.DockerIssue) string {
+	if isServerRule(d.Rule) {
+		return "server"
+	}
+	return "docker"
+}
+
 func isServerRule(rule string) bool {
 	return strings.HasPrefix(rule, "nginx-") || strings.HasPrefix(rule, "caddy-")
 }
@@ -138,8 +144,35 @@ func openKeys(p *report.Project) map[string]bool {
 			m[it.Key] = true
 		}
 	}
-	// an accepted finding is no longer open work, but optional/ok ones mean the
-	// fix landed; both count as done
+	// optional/ok ones mean the fix landed; accepted ones are in acceptedKeys
+	return m
+}
+
+// acceptedKeys is every item key in p whose risk is accepted: nothing to do, but
+// not fixed either. before lists the risks that were accepted when the work
+// started: an item can share its key with one of them.
+func acceptedKeys(p *report.Project, before []string) map[string]*report.Accepted {
+	m := map[string]*report.Accepted{}
+	for _, f := range p.Findings {
+		if f.Accepted != nil {
+			m[findingKey(f)] = f.Accepted
+		}
+	}
+	if n := p.Node; n != nil && n.Accepted != nil {
+		m["node:"+n.Version] = n.Accepted
+	}
+	for _, is := range [][]report.DockerIssue{p.Docker, p.Server} {
+		for _, d := range is {
+			if d.Accepted != nil && d.Severity != "low" && !slices.Contains(before, d.Key) {
+				m[issueKey(issueTask(d), d)] = d.Accepted
+			}
+		}
+	}
+	for _, c := range p.Hygiene {
+		if c.Accepted != nil {
+			m["setup:"+c.ID+":"+c.File] = c.Accepted
+		}
+	}
 	return m
 }
 
@@ -207,13 +240,17 @@ func runStart(ctx context.Context, s *Server, args map[string]any) (string, erro
 		return "", errors.New(`pass "tasks": the ids the user chose from get_overview, e.g. ["malware","now"]`)
 	}
 	defs := tasksOf(p)
+	var accepted []string
+	for _, r := range p.AcceptedRisks() {
+		accepted = append(accepted, r.Key)
+	}
 	have := map[string]bool{}
 	c := s.callerOf(ctx)
 	w := history.WorkSession{ID: fmt.Sprintf("%d", time.Now().UnixNano()), Agent: c.agent, Via: c.via, Project: t.dir, Started: time.Now().UTC()}
 	for _, d := range defs {
 		have[d.id] = true
 		if want[d.id] {
-			w.Tasks = append(w.Tasks, history.WorkTask{ID: d.id, Cat: d.cat, Title: d.title, Items: d.items, Status: "todo"})
+			w.Tasks = append(w.Tasks, history.WorkTask{ID: d.id, Cat: d.cat, Title: d.title, Items: d.items, Status: "todo", Accepted: accepted})
 		}
 	}
 	var unknown []string
@@ -347,11 +384,13 @@ func areaOf(cat string) string {
 // notVerified answers complete_task when the new scan could not look at some of
 // the task's items: they are gone from the report, but nobody saw them fixed.
 // The task keeps its state, so it can be completed when the source answers.
-func notVerified(x *history.WorkTask, p *report.Project, open map[string]bool) string {
+func notVerified(x *history.WorkTask, p *report.Project, open map[string]bool, accepted map[string]*report.Accepted) string {
 	var gone, left strings.Builder
 	for _, it := range x.Items {
 		if open[it.Key] {
 			fmt.Fprintf(&left, "- %s\n", it.Label)
+		} else if a := accepted[it.Key]; a != nil {
+			fmt.Fprintf(&left, "- %s — accepted %s\n", it.Label, acceptedBy(a))
 		} else {
 			fmt.Fprintf(&gone, "- %s\n", it.Label)
 		}
@@ -389,9 +428,9 @@ func runComplete(ctx context.Context, s *Server, args map[string]any) (string, e
 		if err != nil {
 			return "", err
 		}
-		open := openKeys(p)
+		open, accepted := openKeys(p), acceptedKeys(p, x.Accepted)
 		if len(p.NotChecked(areaOf(x.Cat))) > 0 {
-			if msg := notVerified(x, p, open); msg != "" {
+			if msg := notVerified(x, p, open, accepted); msg != "" {
 				if x.Status == "todo" {
 					x.Status = "doing"
 				}
@@ -401,18 +440,30 @@ func runComplete(ctx context.Context, s *Server, args map[string]any) (string, e
 				return msg, nil
 			}
 		}
-		var left []string
+		var left, risks []string
 		done := 0
 		for i := range x.Items {
-			x.Items[i].Done = !open[x.Items[i].Key]
-			if x.Items[i].Done {
+			it := &x.Items[i]
+			a := accepted[it.Key]
+			it.Accepted = a != nil && !open[it.Key]
+			it.Done = a == nil && !open[it.Key]
+			switch {
+			case it.Done:
 				done++
-			} else {
-				left = append(left, x.Items[i].Label)
+			case it.Accepted:
+				risks = append(risks, it.Label+" — accepted "+acceptedBy(a))
+			default:
+				left = append(left, it.Label)
 			}
 		}
 		x.Checked = &now
 		switch {
+		case len(left) == 0 && done == 0:
+			x.Status = "skipped"
+			fmt.Fprintf(&b, "NOTHING FIXED: the new scan still shows all %d of task %s, but nothing is open.\n", len(x.Items), x.ID)
+		case len(left) == 0 && len(risks) > 0:
+			x.Status = "done"
+			fmt.Fprintf(&b, "Checked by a new scan: %d of %d fixed in task %s, nothing is open.\n", done, len(x.Items), x.ID)
 		case len(left) == 0:
 			x.Status = "done"
 			fmt.Fprintf(&b, "VERIFIED by a new scan: task %s is done (%d of %d).\n", x.ID, done, len(x.Items))
@@ -425,6 +476,10 @@ func runComplete(ctx context.Context, s *Server, args map[string]any) (string, e
 		}
 		for _, l := range left {
 			fmt.Fprintf(&b, "- %s\n", l)
+		}
+		if len(risks) > 0 {
+			b.WriteString("\nACCEPTED, not fixed (tell the user so):\n- " + strings.Join(risks, "\n- ") +
+				"\nOnly the user decides to accept a risk. If you wrote an acceptance yourself without being asked to, remove it, fix the finding and call complete_task again.\n")
 		}
 	}
 	if err := s.Store.History.SaveSession(*w); err != nil {
@@ -442,7 +497,17 @@ func runComplete(ctx context.Context, s *Server, args map[string]any) (string, e
 	}
 	b.WriteString("\nAll chosen tasks are finished:\n")
 	for _, n := range w.Tasks {
-		fmt.Fprintf(&b, "- %s: %s\n", n.ID, map[string]string{"done": "verified by DepGate", "skipped": "skipped", "partial": "partly done", "not_done": "not done"}[n.Status])
+		risks := 0
+		for _, it := range n.Items {
+			if it.Accepted {
+				risks++
+			}
+		}
+		note := ""
+		if risks > 0 {
+			note = fmt.Sprintf(", %d accepted, not fixed", risks)
+		}
+		fmt.Fprintf(&b, "- %s: %s%s\n", n.ID, map[string]string{"done": "verified by DepGate", "skipped": "skipped", "partial": "partly done", "not_done": "not done"}[n.Status], note)
 	}
 	b.WriteString("Tell the user exactly this, and what is left (get_overview).\n")
 	return b.String(), nil

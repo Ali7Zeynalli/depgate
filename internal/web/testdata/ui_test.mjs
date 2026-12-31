@@ -51,7 +51,7 @@ const last = src.lastIndexOf("  start().catch(");
 assert.ok(last > 0, "app.js no longer ends with start().catch(…): adapt this test");
 const ui = {};
 new Function("ui", src.slice(0, last) +
-  "Object.assign(ui, { D, promptFor, projectCtx, projectView, folderView, groupsOf, dashboardView, healthCard, uncheckedBox, stackRows, acceptedFile, itemList, state, setSt: (v) => { st = v; }, setLang: (l) => { lang = l; } });\n})();")(ui);
+  "Object.assign(ui, { D, promptFor, projectCtx, projectView, folderView, groupsOf, dashboardView, healthCard, uncheckedBox, stackRows, acceptedFile, itemList, workPanel, state, setSt: (v) => { st = v; }, setLang: (l) => { lang = l; } });\n})();")(ui);
 
 // ---------- the tests ----------
 const say = { az: "mətn", en: "text" };
@@ -219,6 +219,12 @@ const tests = {
     const it = { k: "docker:r:f:", p: "Dockerfile", t: "docker", s: "high", n: "root" };
     assert.ok(ui.itemList("x", "warn", [{ ...it, g: "accepted" }]).textContent.includes(ui.D.accChip[1]));
     assert.ok(!ui.itemList("x", "warn", [it]).textContent.includes(ui.D.accChip[1]));
+    // the same in the list of what an agent did
+    const task = { id: "docker", cat: "docker", status: "done", checked: "2026-12-31T10:00:00Z", items: [{ label: "fixed one", done: true }, { label: "accepted one", accepted: true }, { label: "open one" }] };
+    const work = ui.workPanel([{ agent: "a", project: "/p/x", started: "2026-12-31T10:00:00Z", tasks: [task] }], "", 5);
+    const row = (name) => work.all((k) => k.tag === "div" && k.textContent.includes(name)).pop().textContent;
+    assert.deepEqual(["fixed one", "accepted one", "open one"].map((n) => row(n).includes(ui.D.accChip[1])), [false, true, false]);
+    assert.ok(!row("accepted one").includes("✓") && !row("accepted one").includes("✗"), row("accepted one"));
   },
   "a project that was not fully checked is not called fine"() {
     ui.setLang("en");
