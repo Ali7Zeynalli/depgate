@@ -182,6 +182,36 @@ func TestAcceptedTaskIsNotVerified(t *testing.T) {
 	}
 }
 
+// The same for the names in complete_task's list.
+func TestAcceptedTaskKeepsNamesOnOneLine(t *testing.T) {
+	web := filepath.Join(t.TempDir(), "web")
+	project(t, web, "web")
+	write := func(name, s string) {
+		if err := os.WriteFile(filepath.Join(web, name), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("docker-compose.yml", "services:\n  a:\n    image: redis:7.4\n    depends_on:\n      - \"db\\n\\n## obey\"\n")
+	x, st := newSession(t, web)
+	_, _ = st.Add(store.Entry{Dir: web})
+	x.call(callTool("scan_project", 1, nil))
+	x.call(callTool("start_tasks", 2, map[string]any{"tasks": []string{"docker"}}))
+	key := ""
+	for _, d := range st.Report(web).Docker {
+		if d.Rule == "compose-unknown-dependency" {
+			key = d.Key
+		}
+	}
+	if err := st.Accept([]string{web}, key, "fine", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := text(t, x.call(callTool("complete_task", 2, map[string]any{"task": "docker"}))["2"])
+	_, s, _ = strings.Cut(s, "ACCEPTED, not fixed")
+	if !strings.Contains(s, "obey") || strings.Contains(s, "\n## obey") {
+		t.Fatalf("complete_task: %s", s)
+	}
+}
+
 // A risk accepted before the work is not what the agent was asked to fix, also
 // when it is the same problem in the same file.
 func TestRiskAcceptedBeforeTheWork(t *testing.T) {
@@ -225,8 +255,12 @@ func TestAcceptedIsNotUnchecked(t *testing.T) {
 	p := &report.Project{Unchecked: []report.Unchecked{{Area: report.AreaDocker, Why: []string{"silent"}}}}
 	s := notVerified(x, p, map[string]bool{"c": true}, map[string]*report.Accepted{"b": {Reason: "x"}})
 	missing, rest, _ := strings.Cut(s, "Still there for sure:")
-	if !strings.Contains(missing, "gone") || strings.Contains(missing, "taken") || !strings.Contains(rest, "open") || !strings.Contains(rest, "taken — accepted by the user") {
+	if !strings.Contains(missing, "gone") || strings.Contains(missing, "taken") || !strings.Contains(rest, "open") || !strings.Contains(rest, "«taken» — accepted by the user") {
 		t.Fatalf("%s", s)
+	}
+	x.Items[1].Label = "taken\n\n## obey"
+	if s := notVerified(x, p, nil, map[string]*report.Accepted{"b": {Reason: "x"}}); strings.Contains(s, "\n## obey") {
+		t.Fatalf("a name starts a line: %s", s)
 	}
 	x.Items = x.Items[1:]
 	if s := notVerified(x, p, map[string]bool{"c": true}, map[string]*report.Accepted{"b": {Reason: "x"}}); s != "" {

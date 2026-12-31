@@ -390,7 +390,7 @@ func notVerified(x *history.WorkTask, p *report.Project, open map[string]bool, a
 		if open[it.Key] {
 			fmt.Fprintf(&left, "- %s\n", it.Label)
 		} else if a := accepted[it.Key]; a != nil {
-			fmt.Fprintf(&left, "- %s — accepted %s\n", it.Label, acceptedBy(a))
+			fmt.Fprintf(&left, "- %s — accepted %s\n", untrusted(it.Label, 300), acceptedBy(a))
 		} else {
 			fmt.Fprintf(&gone, "- %s\n", it.Label)
 		}
@@ -451,7 +451,7 @@ func runComplete(ctx context.Context, s *Server, args map[string]any) (string, e
 			case it.Done:
 				done++
 			case it.Accepted:
-				risks = append(risks, it.Label+" — accepted "+acceptedBy(a))
+				risks = append(risks, untrusted(it.Label, 300)+" — accepted "+acceptedBy(a))
 			default:
 				left = append(left, it.Label)
 			}
