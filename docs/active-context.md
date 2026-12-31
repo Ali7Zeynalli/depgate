@@ -9,7 +9,7 @@
 - **Nəticə:** bitib. Testlər əvvəl düşən (red), sonra keçən (green) vəziyyətdə görülüb; real serverdə qəbul, geri alma, image teqinin dəyişməsi, tarixçə, MCP və `--ci` yoxlanıb.
 - **Qərar:** açar = qayda + dərəcə + repo kökündən yol + servis + qısa hash. Hash-ə tapıntının bütün ifadəsi (`RUN`-ın bütün sətirləri, YAML bloku, nginx/Caddy direktivi və içində olduğu bloklar) və faktları (zəiflik id-ləri, sirrin adı, çatışmayan başlıqlar) düşür. Sirrin dəyəri düşmür (açarlar komanda faylında paylaşılır). Eyni ifadə faylda təkrar olanda `~1/2` nömrəsi alır: sayı dəyişəndə hamısı yenidən açılır.
 
-- **Avtomatik təhlükəsizlik yoxlaması:** yeni kodda 4 qeyd tapdı, dördü də düzəldilib (aşağıdakı cədvəlin son 4 sətri). Heç biri buraxılmış versiyada olmayıb.
+- **Avtomatik təhlükəsizlik yoxlaması:** yeni kodda 4 qeyd tapdı, düzəlişlərdən sonra daha 4 (ixtiyari adlı Dockerfile, Caddy `to` və `root`, `--token X` kimi sirrlər, yeni sətirlərdə işarəsiz ad). Hamısı düzəldilib (aşağıdakı cədvəlin son 4 sətri). Heç biri buraxılmış versiyada olmayıb.
 
 ## 2026-12-31 — BUG FIX: "yoxlanmadı" ≠ "təmizdir", nginx siyahısı, prompt injection
 
