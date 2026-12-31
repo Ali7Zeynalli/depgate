@@ -4,6 +4,8 @@ Releases up to 0.23.0 are described on the [releases page](https://github.com/Al
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-31
+
 ### Added
 
 - **Accept the risk of every finding**, one by one: until now only packages had the button, now Docker, web server (nginx / Caddy), Node.js and setup findings have it too, with a reason, a period and **Undo**.
