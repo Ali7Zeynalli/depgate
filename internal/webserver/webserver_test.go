@@ -340,3 +340,29 @@ func TestNginxSeverityFromCVERecord(t *testing.T) {
 		t.Fatalf("cve.org down: issues %+v, not checked %v", is, missed)
 	}
 }
+
+// An advisory can name two CVEs. One nobody could rate counts as medium: a "low"
+// for the other must not decide for both.
+func TestNginxAdvisoryWithOneUnratedCVE(t *testing.T) {
+	refs := []docker.ImageRef{{File: "Dockerfile", Line: 1, Ref: "nginx:1.25.3"}}
+	for _, cves := range []string{"CVE-2026-0001 CVE-2026-0002", "CVE-2026-0002 CVE-2026-0001"} {
+		f := sourcestest.New(time.Now())
+		f.NginxHTML = "<ul><li><p>Demo issue<br>" + cves + "<br>Not vulnerable: 1.31.3+<br>Vulnerable: 1.3.0-1.31.2</p></li></ul>"
+		f.CVESeverity["CVE-2026-0001"] = "LOW"
+		for name, src := range map[string]sources.Fetcher{"no score": f, "no answer": sourcestest.Down(f, "CVE-2026-0002")} {
+			if is, _ := Versions(context.Background(), src, refs, time.Now()); len(is) != 1 || is[0].Severity != "medium" {
+				t.Errorf("%s, %s: %+v", cves, name, is)
+			}
+		}
+		f.CVESeverity["CVE-2026-0001"] = "CRITICAL"
+		if is, _ := Versions(context.Background(), f, refs, time.Now()); len(is) != 1 || is[0].Severity != "high" {
+			t.Errorf("%s: the critical one decides: %+v", cves, is)
+		}
+	}
+	// a word nginx.org never used is not "low" either
+	f := sourcestest.New(time.Now())
+	f.NginxHTML = "<ul><li><p>Demo issue<br>Severity: urgent<br>CVE-2026-0001<br>Not vulnerable: 1.31.3+<br>Vulnerable: 1.3.0-1.31.2</p></li></ul>"
+	if is, _ := Versions(context.Background(), f, refs, time.Now()); len(is) != 1 || is[0].Severity != "medium" || strings.Contains(is[0].Detail.En, "urgent") {
+		t.Errorf("unknown word: %+v", is)
+	}
+}

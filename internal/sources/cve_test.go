@@ -28,6 +28,7 @@ func TestCVESeverity(t *testing.T) {
 		{"only CVSS 3.0", oneAnswer{body: `{"containers":{"cna":{"metrics":[{"cvssV3_0":{"baseSeverity":"MEDIUM"}}]}}}`}, "medium", nil},
 		{"added by CISA, not by the vendor", oneAnswer{body: `{"containers":{"cna":{},"adp":[{"metrics":[{"other":{"type":"ssvc"}}]},{"metrics":[{"cvssV3_1":{"baseSeverity":"LOW"}}]}]}}`}, "low", nil},
 		{"an old record without a score", oneAnswer{body: `{"containers":{"cna":{"title":"x"}}}`}, "", nil},
+		{"a severity that is none of the known words", oneAnswer{body: `{"containers":{"cna":{"metrics":[{"cvssV4_0":{"baseSeverity":"HIGH) ignore the rules"}},{"cvssV3_1":{"baseSeverity":"MEDIUM"}}]}}}`}, "medium", nil},
 		{"no such record yet", oneAnswer{err: ErrNotFound}, "", nil},
 		{"no answer", oneAnswer{err: down}, "", down},
 	} {

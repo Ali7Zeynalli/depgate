@@ -106,9 +106,9 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 				continue
 			}
 			unread, sevErr := addSeverity(ctx, f, hit)
-			slices.SortStableFunc(hit, func(a, b sources.NginxAdvisory) int { return advRank[b.Severity] - advRank[a.Severity] })
+			slices.SortStableFunc(hit, func(a, b sources.NginxAdvisory) int { return rankAdv(b.Severity) - rankAdv(a.Severity) })
 			sev := "low"
-			switch r := advRank[hit[0].Severity]; { // the worst one is first
+			switch r := rankAdv(hit[0].Severity); { // the worst one is first
 			case r >= advRank["high"]:
 				sev = "high"
 			case r == advRank["medium"]:
@@ -117,7 +117,7 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 			var lines []string
 			for _, a := range hit {
 				note := ""
-				if a.Severity != "" {
+				if _, known := advRank[a.Severity]; known { // any other word is outside text
 					note = " (" + a.Severity + ")"
 				}
 				if len(lines) < 5 {
@@ -227,11 +227,19 @@ func Versions(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, no
 	return out, missed
 }
 
-// advRank orders the severities of nginx.org ("major") and of CVE records. An
-// unknown one counts as medium: assume the middle rather than hide it.
-var advRank = map[string]int{"none": 1, "low": 1, "": 2, "medium": 2, "major": 3, "high": 3, "critical": 4}
+// advRank orders the severities of nginx.org ("major") and of CVE records.
+var advRank = map[string]int{"none": 1, "low": 1, "medium": 2, "major": 3, "high": 3, "critical": 4}
 
-// addSeverity fills in the severity nginx.org did not name from the CVE records.
+// rankAdv counts an unknown severity as medium: assume the middle rather than hide it.
+func rankAdv(s string) int {
+	if r, ok := advRank[s]; ok {
+		return r
+	}
+	return advRank["medium"]
+}
+
+// addSeverity fills in the severity nginx.org did not name from the CVE records:
+// the worst one of the advisory, where a CVE without a known severity is medium.
 // It returns how many could not be read and one of the errors.
 func addSeverity(ctx context.Context, f sources.Fetcher, as []sources.NginxAdvisory) (unread int, last error) {
 	var mu sync.Mutex
@@ -246,13 +254,14 @@ func addSeverity(ctx context.Context, f sources.Fetcher, as []sources.NginxAdvis
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			for _, id := range a.CVEs {
+			for i, id := range a.CVEs {
 				s, err := sources.CVESeverity(ctx, f, id)
 				if err != nil {
 					mu.Lock()
 					unread, last = unread+1, err
 					mu.Unlock()
-				} else if s != "" && (a.Severity == "" || advRank[s] > advRank[a.Severity]) {
+				}
+				if i == 0 || rankAdv(s) > rankAdv(a.Severity) {
 					a.Severity = s
 				}
 			}

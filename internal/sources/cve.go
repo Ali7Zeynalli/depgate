@@ -42,8 +42,12 @@ func CVESeverity(ctx context.Context, f Fetcher, id string) (string, error) {
 				var s struct {
 					Severity string `json:"baseSeverity"`
 				}
-				if json.Unmarshal(m[version], &s) == nil && s.Severity != "" {
-					return strings.ToLower(s.Severity), nil
+				if json.Unmarshal(m[version], &s) != nil {
+					continue
+				}
+				switch v := strings.ToLower(s.Severity); v { // only the words of the CVSS standard
+				case "critical", "high", "medium", "low", "none":
+					return v, nil
 				}
 			}
 		}
