@@ -2,10 +2,17 @@
 
 ## Son Sessiya
 
+## 2026-12-31 — FEATURE: riski qəbul etmək hər tapıntıda
+
+- **Tapşırıq:** "Riski qəbul et" düyməsi yalnız paketlərdə idi; Docker, veb server, Node.js və quraşdırma tapıntılarına da əlavə olunsun, hər biri ayrıca.
+- **Branch:** `feat/accept-every-finding` (merge, `VERSION` və push istifadəçinin qərarıdır)
+- **Nəticə:** bitib. Testlər əvvəl düşən (red), sonra keçən (green) vəziyyətdə görülüb; real serverdə qəbul, geri alma, image teqinin dəyişməsi, tarixçə, MCP və `--ci` yoxlanıb.
+- **Qərar:** açar = qayda + dərəcə + repo kökündən yol + servis + sətrin qısa hash-i. Sirr olan sətirdə yalnız ad hash-lənir (açarlar komanda faylında paylaşılır). Eyni sətir faylda təkrar olanda `~1/2` nömrəsi alır: sayı dəyişəndə hamısı yenidən açılır.
+
 ## 2026-12-31 — BUG FIX: "yoxlanmadı" ≠ "təmizdir", nginx siyahısı, prompt injection
 
 - **Tapşırıq:** "yoxlanmadı" ilə "təmizdir" fərqləndirilsin (`--ci`, `check_package`, `complete_task`, tarixçə, UI); sonra Go versiyası yenilənsin; nginx siyahısı və AI prompt-larındakı işarəsiz kənar mətn düzəldilsin; qalan problemlər də düzəldilib `main`-ə merge olunsun.
-- **Branch:** `fix/unchecked-is-not-clean`, lokal `main`-ə merge olunub (push istifadəçidədir)
+- **Branch:** `fix/unchecked-is-not-clean`, `main`-ə merge olunub və 0.24.0 ilə buraxılıb
 - **Nəticə:** düzəliş bitib, testlər əvvəl düşən (red), sonra keçən (green) vəziyyətdə görülüb.
 - **Kök səbəb:** mənbə xətaları yalnız `errors` siyahısına düşürdü və ya udulurdu; hökm verən yerlər isə təkcə tapıntılara baxırdı. Tapıntı yoxdursa, "təmiz" sayılırdı.
 
@@ -31,6 +38,10 @@
 | 2026-12-31 | npm hesab adları «…» ilə yazılır | `internal/decide/vuln.go:557` | Prompt injection |
 | 2026-12-31 | Mənbə xətası banner-i və "Sistem" kartı uzun URL-i sındırır. Əvvəl: 390px ekranda səhifə 1177px idi, indi sığır | `internal/web/ui/style.css:455` | Mobil |
 | 2026-12-31 | UI üçün avtomatik test: `app.js` Node.js-də, saxta DOM üzərində işləyir (4 test). Əvvəl: yox idi | `internal/web/ui_test.go`, `internal/web/testdata/ui_test.mjs` | UI səhvləri `go test`-də görünsün |
+| 2026-12-31 | Docker, veb server, Node.js və quraşdırma tapıntılarının açarı (`key`) və qəbul işarəsi (`accepted`) var. Əvvəl: yalnız paket tapıntılarında | `internal/scan/keys.go`, `internal/report/risks.go`, `internal/store/accept.go` | Hər tapıntı ayrıca qəbul edilə bilsin |
+| 2026-12-31 | Tarixçə qəbul edilmiş tapıntını saymır və `accepted` yazır. Əvvəl: belə hal yox idi, siyahıdan çıxan hər şey "düzəldi" sayılırdı | `internal/history/history.go` (`FromProject`, `keepOpen`) | Statistika yalan olmasın |
+| 2026-12-31 | Agent tapşırıqları, plan, image xəbərləri və CLI xülasəsi qəbul edilmişləri çıxarır, `project_status` onları səbəbi ilə sadalayır | `internal/mcp/work.go`, `internal/mcp/tools.go`, `internal/news/news.go`, `internal/app/auto.go`, `main.go` | Agent istifadəçinin qəbul etdiyinə toxunmasın |
+| 2026-12-31 | UI: hər tapıntıda düymə, ayrıca siyahı, "Geri al"; sayğaclar və prompt yalnız açıqları götürür. Yüklənən fayl bütün qəbul edilmişləri saxlayır. Əvvəl: Production / Dev süzgəcinin gizlətdikləri fayla düşmürdü | `internal/web/ui/app.js` (`riskBlock`, `mergeIssues`, `acceptedFile`), `internal/web/ui/style.css` | Eyni qayda hər yerdə |
 
 ## Növbəti sessiya
 
