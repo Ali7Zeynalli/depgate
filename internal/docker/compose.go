@@ -125,9 +125,9 @@ func (c *composeCtx) service(name string, s *yNode) {
 		n, tag, digest := splitImage(img.Value)
 		if !digest && (tag == "" || strings.EqualFold(tag, "latest")) && n != "" {
 			c.add(name, img.Line, "compose-latest-tag", "medium",
-				i18n.F("`%s` image-i sabit versiyasız istifadə olunur", "Image `%s` is not pinned to a version", img.Value),
+				i18n.F("`%s` image-i sabit versiyasız istifadə olunur", "Image `%s` is not pinned to a version", report.Name(img.Value)),
 				i18n.F("`latest` və ya teqsiz image hər `pull`-da dəyişə bilər və xəbərsiz yeniləmə gətirir.",
-					"An untagged or `latest` image can change on every pull and bring unreviewed updates."), "image: "+n+":<version>")
+					"An untagged or `latest` image can change on every pull and bring unreviewed updates."), "image: "+report.Name(n)+":<version>")
 		}
 	}
 	for _, it := range items(s.get("cap_add")) {
@@ -261,10 +261,11 @@ func (c *composeCtx) environment(svc string, v *yNode) {
 		if !secretKeyRe.MatchString(key) || !literal(val) {
 			return
 		}
+		name := report.Name(key)
 		c.add(svc, line, "compose-plain-secret", "high",
-			i18n.F("`%s` sirri compose faylında açıq yazılıb", "Secret `%s` is written in plain text in the compose file", key),
+			i18n.F("`%s` sirri compose faylında açıq yazılıb", "Secret `%s` is written in plain text in the compose file", name),
 			i18n.F("Bu fayl adətən git-ə düşür; dəyəri .env faylına və ya Docker secrets-ə köçür.",
-				"This file usually lands in git; move the value to a .env file or Docker secrets."), key+": ${"+key+"}")
+				"This file usually lands in git; move the value to a .env file or Docker secrets."), name+": ${"+name+"}")
 		c.out[len(c.out)-1].Facts = []string{key}
 	}
 	switch v.Kind {

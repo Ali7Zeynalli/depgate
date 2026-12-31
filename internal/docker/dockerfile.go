@@ -499,15 +499,15 @@ func (c *dfCtx) fromRule(st *stage) []report.DockerIssue {
 	if digest || (tag != "" && !strings.EqualFold(tag, "latest")) {
 		return nil
 	}
-	fix := "FROM " + name + ":<version>"
+	fix := "FROM " + report.Name(name) + ":<version>"
 	if isNodeImage(img) {
 		fix = "FROM node:22-bookworm-slim"
 	}
 	if st.Name != "" {
-		fix += " AS " + st.Name
+		fix += " AS " + report.Name(st.Name)
 	}
 	return []report.DockerIssue{c.issue(st.Line, "dockerfile-latest-tag", "medium",
-		i18n.F("`%s` image-i sabit versiyasız istifadə olunur", "Image `%s` is not pinned to a version", img),
+		i18n.F("`%s` image-i sabit versiyasız istifadə olunur", "Image `%s` is not pinned to a version", report.Name(img)),
 		i18n.F("`latest` və ya teqsiz image hər build-də dəyişə bilər; build-lər təkrarlanmır və gözlənilmədən sınır.",
 			"An untagged or `latest` image changes between builds, so builds are not reproducible and can break unexpectedly."), fix)}
 }
@@ -544,17 +544,18 @@ func (c *dfCtx) secretRule(in instr) []report.DockerIssue {
 		if !secretKeyRe.MatchString(p.Key) {
 			continue
 		}
-		mount := "RUN --mount=type=secret,id=" + strings.ToLower(p.Key) + ",env=" + p.Key + " <command>"
+		name := report.Name(p.Key)
+		mount := "RUN --mount=type=secret,id=" + strings.ToLower(name) + ",env=" + name + " <command>"
 		switch {
 		case p.Has && literal(p.Val):
 			out = append(out, c.issue(in.Line, "dockerfile-secret-env", "high",
-				i18n.F("`%s` sirri Dockerfile-da açıq yazılıb", "Secret `%s` is hard-coded in the Dockerfile", p.Key),
+				i18n.F("`%s` sirri Dockerfile-da açıq yazılıb", "Secret `%s` is hard-coded in the Dockerfile", name),
 				i18n.F("%s dəyəri image-ə və onun tarixçəsinə düşür; image-i götürən hər kəs onu oxuya bilər.",
 					"The %s value is baked into the image and its history, readable by anyone who pulls it.", in.Cmd), mount))
 			out[len(out)-1].Facts = []string{p.Key}
 		case in.Cmd == "ARG" && !p.Has:
 			out = append(out, c.issue(in.Line, "dockerfile-secret-arg", "medium",
-				i18n.F("`%s` sirri build arqumenti kimi ötürülür", "Secret `%s` is passed as a build argument", p.Key),
+				i18n.F("`%s` sirri build arqumenti kimi ötürülür", "Secret `%s` is passed as a build argument", name),
 				i18n.F("Build arqumentləri image tarixçəsində qalır; əvəzinə BuildKit secret mount istifadə et.",
 					"Build args stay in the image history; use a BuildKit secret mount instead."), mount))
 			out[len(out)-1].Facts = []string{p.Key}

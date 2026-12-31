@@ -130,7 +130,7 @@ func checkCaddy(rel string, tree []*cnode) []report.DockerIssue {
 			case "admin":
 				if len(n.Tok) > 1 && !localAdmin(n.Tok[1]) {
 					add(n.Line, "caddy-admin-exposed", "high",
-						i18n.F("Caddy admin API şəbəkəyə açıqdır (%s)", "The Caddy admin API is open to the network (%s)", n.Tok[1]),
+						i18n.F("Caddy admin API şəbəkəyə açıqdır (%s)", "The Caddy admin API is open to the network (%s)", report.Name(n.Tok[1])),
 						i18n.F("Admin API ilə istənilən kəs Caddy konfiqurasiyasını oxuya və dəyişə bilər. Default localhost:2019-dur.", "Anyone who reaches the admin API can read and replace the whole Caddy config. The default is localhost:2019."),
 						"admin localhost:2019")
 				}
@@ -209,7 +209,7 @@ func checkCaddy(rel string, tree []*cnode) []report.DockerIssue {
 		}
 		if !hs["strict-transport-security"] {
 			add(s.node.Line, "caddy-no-hsts", "medium",
-				i18n.F("%s: HSTS başlığı yoxdur", "%s: no HSTS header", strings.Join(s.addrs, ", ")),
+				i18n.F("%s: HSTS başlığı yoxdur", "%s: no HSTS header", report.Name(strings.Join(s.addrs, ", "))),
 				i18n.F("Caddy HTTPS-i avtomatik açır, amma Strict-Transport-Security göndərmir; onsuz ilk sorğu HTTP ilə gedə bilər (SSL stripping).", "Caddy turns on HTTPS automatically but does not send Strict-Transport-Security; without it the first request can go over plain HTTP (SSL stripping)."),
 				`header Strict-Transport-Security "max-age=31536000; includeSubDomains"`)
 		}
@@ -225,7 +225,7 @@ func checkCaddy(rel string, tree []*cnode) []report.DockerIssue {
 		}
 		if len(miss) > 0 {
 			add(s.node.Line, "caddy-missing-headers", "low",
-				i18n.F("%s: təhlükəsizlik başlıqları yoxdur: %s", "%s: security headers missing: %s", strings.Join(s.addrs, ", "), strings.Join(miss, ", ")),
+				i18n.F("%s: təhlükəsizlik başlıqları yoxdur: %s", "%s: security headers missing: %s", report.Name(strings.Join(s.addrs, ", ")), strings.Join(miss, ", ")),
 				i18n.F("nosniff və Referrer-Policy MIME sniffing və referrer sızmasının qarşısını alır; «-Server» Caddy-ni cavablardan gizlədir (OWASP Secure Headers). Tətbiq özü göndərirsə, nəzərə alma.", "nosniff and Referrer-Policy stop MIME sniffing and referrer leaks; “-Server” hides Caddy from responses (OWASP Secure Headers). Ignore this if your app already sends them."),
 				map[string]string{"X-Content-Type-Options": "header X-Content-Type-Options nosniff", "Referrer-Policy": "header Referrer-Policy strict-origin-when-cross-origin", "-Server": "header -Server"}[miss[0]])
 			out[len(out)-1].Facts = miss

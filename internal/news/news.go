@@ -468,30 +468,45 @@ func fixCmd(file, service, fix string) string {
 	if fix == "" || strings.ContainsAny(fix, " \n") {
 		return ""
 	}
+	base := shellArg(filepath.Base(file))
 	if strings.HasPrefix(service, "Helm/") {
 		name, tag, _ := strings.Cut(fix, ":")
-		return "repository: " + name + "  tag: \"" + tag + "\"   # " + filepath.Base(file) + " · helm upgrade <release> <chart> -f " + filepath.ToSlash(file)
+		return "repository: " + name + "  tag: \"" + tag + "\"   # " + base + " · helm upgrade <release> <chart> -f " + shellArg(file)
 	}
 	if strings.Contains(service, "/") { // a Kubernetes workload: Kind/name
-		return "image: " + fix + "   # " + filepath.Base(file) + " · kubectl apply -f " + filepath.ToSlash(file)
+		return "image: " + fix + "   # " + base + " · kubectl apply -f " + shellArg(file)
 	}
 	if service != "" {
-		return "image: " + fix + "   # " + filepath.Base(file) + " · docker compose pull " + service + " && docker compose up -d " + service
+		service = shellArg(service)
+		return "image: " + fix + "   # " + base + " · docker compose pull " + service + " && docker compose up -d " + service
 	}
-	return "FROM " + fix + "   # " + filepath.Base(file)
+	return "FROM " + fix + "   # " + base
+}
+
+var plainArg = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
+
+// shellArg makes a name from the project's files one word of a command that the
+// user copies: a service called "db; rm -rf ~" must not run anything.
+func shellArg(s string) string {
+	s = strings.Join(strings.Fields(filepath.ToSlash(s)), " ")
+	if plainArg.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func rebuildCmd(w Where) string {
 	if strings.HasPrefix(w.Service, "Helm/") {
-		return "helm upgrade <release> <chart> -f " + filepath.ToSlash(w.File) + "   # after the image has a new build"
+		return "helm upgrade <release> <chart> -f " + shellArg(w.File) + "   # after the image has a new build"
 	}
 	if strings.Contains(w.Service, "/") {
-		return "kubectl rollout restart " + strings.ToLower(w.Service) + "   # pulls a new build when imagePullPolicy is Always"
+		return "kubectl rollout restart " + shellArg(strings.ToLower(w.Service)) + "   # pulls a new build when imagePullPolicy is Always"
 	}
 	if w.Service != "" {
-		return "docker compose pull " + w.Service + " && docker compose up -d " + w.Service
+		service := shellArg(w.Service)
+		return "docker compose pull " + service + " && docker compose up -d " + service
 	}
-	return "docker build --pull --no-cache -f " + filepath.ToSlash(w.File) + " ."
+	return "docker build --pull --no-cache -f " + shellArg(w.File) + " ."
 }
 
 func appendWhere(ws []Where, w Where) []Where {

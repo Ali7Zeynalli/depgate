@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Ali7Zeynalli/depgate/internal/airules"
 	"github.com/Ali7Zeynalli/depgate/internal/decide"
@@ -177,6 +179,8 @@ func One(ctx context.Context, d *decide.Data, dir string, opt Options) report.Pr
 	docker.SortIssues(p.Server)
 	docker.TagEnv(abs, p.Docker)
 	docker.TagEnv(abs, p.Server)
+	tidyNames(p.Docker)
+	tidyNames(p.Server)
 	setKeys(abs, root, &p)
 	for _, f := range append(append([]string(nil), p.DockerFiles...), p.ServerFiles...) {
 		if e, _ := docker.EnvOfFile(f); e != "" {
@@ -189,6 +193,23 @@ func One(ctx context.Context, d *decide.Data, dir string, opt Options) report.Pr
 	p.Summary = Summarize(p.Findings)
 	sort.SliceStable(p.Errors, func(i, j int) bool { return p.Errors[i] < p.Errors[j] })
 	return p
+}
+
+// tidyNames marks service names that are more than a name (see report.Name) and
+// keeps every sentence on one line, whatever a rule has put into it.
+func tidyNames(is []report.DockerIssue) {
+	line := func(s *string) {
+		if strings.ContainsFunc(*s, unicode.IsControl) {
+			*s = strings.Join(strings.FieldsFunc(*s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
+		}
+	}
+	for i := range is {
+		d := &is[i]
+		d.Service = report.Name(d.Service)
+		for _, s := range []*string{&d.Title.Az, &d.Title.En, &d.Detail.Az, &d.Detail.En} {
+			line(s)
+		}
+	}
 }
 
 // Summarize counts findings per group.

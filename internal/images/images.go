@@ -104,7 +104,7 @@ func Check(ctx context.Context, f sources.Fetcher, refs []docker.ImageRef, now t
 				// pinned to a patch that is behind the newest of its line
 				if c.Latest != "" && precise(ver, c.Name) && less(ver, c.Latest) && !c.Ended(now) {
 					add("image-outdated-patch", "medium",
-						i18n.F("%s:%s köhnə patch versiyasıdır (son: %s)", "%s:%s is an old patch release (latest: %s)", short, ver, c.Latest),
+						i18n.F("%s:%s köhnə patch versiyasıdır (son: %s)", "%s:%s is an old patch release (latest: %s)", short, report.Name(ver), c.Latest),
 						i18n.F("Eyni xəttin yeni patch relizləri adətən təhlükəsizlik düzəlişləri gətirir; kod dəyişikliyi lazım deyil.", "Newer patch releases of the same line usually carry security fixes and need no code change."),
 						name+":"+c.Latest+suffix(variant))
 				}

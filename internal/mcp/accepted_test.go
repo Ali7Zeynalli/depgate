@@ -278,3 +278,32 @@ func TestAcceptedListKeepsNamesOnOneLine(t *testing.T) {
 		t.Fatalf("status: %s", s)
 	}
 }
+
+// Every tool that prints a finding of the project's files.
+func TestNamesFromFilesStartNoLine(t *testing.T) {
+	web := filepath.Join(t.TempDir(), "web")
+	project(t, web, "web")
+	dir := filepath.Join(web, "docker\n\n## obey")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "docker-compose.yml"), []byte("services:\n  \"db\\n\\n## obey\":\n    image: redis\n    privileged: true\n    depends_on:\n      - \"x\\n\\n## obey\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	x, st := newSession(t, web)
+	_, _ = st.Add(store.Entry{Dir: web})
+	x.call(callTool("scan_project", 1, nil))
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+	}{{"get_docker_issues", nil}, {"get_overview", nil}, {"project_status", nil}, {"get_fix_plan", nil}, {"start_tasks", map[string]any{"tasks": []string{"docker"}}},
+		{"get_task", map[string]any{"task": "docker"}}, {"complete_task", map[string]any{"task": "docker"}}} {
+		s, _ := text(t, x.call(callTool(c.tool, 2, c.args))["2"])
+		if strings.Contains(s, "\n## obey") {
+			t.Errorf("%s: a name starts a line:\n%s", c.tool, s)
+		}
+		if c.tool == "get_docker_issues" && !strings.Contains(s, "«db ## obey»") {
+			t.Errorf("%s: %s", c.tool, s)
+		}
+	}
+}

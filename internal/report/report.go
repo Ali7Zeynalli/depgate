@@ -5,6 +5,7 @@ package report
 import (
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Ali7Zeynalli/depgate/internal/i18n"
 )
@@ -446,6 +447,32 @@ type Weakness struct {
 	Name i18n.T `json:"name"` // empty when DepGate has no text for this CWE
 	What i18n.T `json:"what"` // what the weakness is
 	Risk i18n.T `json:"risk"` // what an attacker can do with it
+}
+
+// Name shows a name from the project's files (a service, an image, a file) in
+// DepGate's own text. A usual one stays as it is; one that is more than a word
+// is marked like outside text, so that it cannot pass for a sentence of DepGate
+// or start a line in what an AI agent reads. s can be several names: "a, b".
+func Name(s string) string {
+	names := strings.Split(s, ", ")
+	for i, n := range names {
+		if !strings.ContainsFunc(n, func(r rune) bool {
+			return !unicode.IsPrint(r) || unicode.IsSpace(r) || strings.ContainsRune("`«»", r)
+		}) {
+			continue
+		}
+		n = strings.Map(func(r rune) rune {
+			switch {
+			case r == '`': // would end the code it is shown in
+				return '\''
+			case unicode.IsPrint(r) || unicode.IsSpace(r) || unicode.IsControl(r):
+				return r
+			}
+			return -1 // invisible, or turns the direction of the text
+		}, n)
+		names[i] = Quote(n, 120)
+	}
+	return strings.Join(names, ", ")
 }
 
 // Quote marks text an outsider wrote (advisories, package authors, release

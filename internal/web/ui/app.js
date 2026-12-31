@@ -2579,6 +2579,8 @@
   // the lockfile), marked as data for the AI: one line, and its own «» cannot end the
   // quote early. The why, warnings and docker texts come marked from Go (report.Quote)
   const asData = (s) => "«" + String(s).replace(/«/g, "‹").replace(/»/g, "›").replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim().slice(0, 400) + "»";
+  // the name of a file: a usual one stays, a sentence or a line break is data
+  const asName = (s) => (/^[^\s`«»\u0000-\u001f\u007f-\u009f]+$/.test(s) ? s : asData(s));
   function promptFor(ps, rootDir, g) {
     const L = [], join = (xs) => (xs || []).map(tr).filter(Boolean).join("; ");
     const label = (p) => g ? relName(p, g) + (p.name !== baseName(p.dir) ? " (" + p.name + ")" : "") : p.name;
@@ -2655,7 +2657,7 @@
         L.push(t("pDocker"));
         for (const d of dock) {
           tasks++;
-          L.push(`- [${d.severity}] ${d.file}${d.line ? ":" + d.line : ""}${d.service ? " (" + d.service + ")" : ""} — ${tr(d.title)}${tr(d.detail) ? ": " + tr(d.detail) : ""}${d.fix ? " — `" + d.fix + "`" : ""}`);
+          L.push(`- [${d.severity}] ${asName(d.file)}${d.line ? ":" + d.line : ""}${d.service ? " (" + d.service + ")" : ""} — ${tr(d.title)}${tr(d.detail) ? ": " + tr(d.detail) : ""}${d.fix ? " — `" + d.fix + "`" : ""}`);
         }
         L.push("");
       }
@@ -2663,7 +2665,7 @@
         L.push(t("pServer"));
         for (const d of srvI) {
           tasks++;
-          L.push(`- [${d.severity}] ${d.file}${d.line ? ":" + d.line : ""}${d.service ? " (" + d.service + ")" : ""} — ${tr(d.title)}${tr(d.detail) ? ": " + tr(d.detail) : ""}${d.fix ? " — `" + d.fix + "`" : ""}`);
+          L.push(`- [${d.severity}] ${asName(d.file)}${d.line ? ":" + d.line : ""}${d.service ? " (" + d.service + ")" : ""} — ${tr(d.title)}${tr(d.detail) ? ": " + tr(d.detail) : ""}${d.fix ? " — `" + d.fix + "`" : ""}`);
         }
         L.push("");
       }

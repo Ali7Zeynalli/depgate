@@ -234,7 +234,7 @@ func checkNginx(files []ngxFile) []report.DockerIssue {
 			case "ssl_ciphers":
 				if weak := weakCiphers(arg(0)); len(weak) > 0 {
 					add(f, d.Line, "nginx-weak-ciphers", "high",
-						i18n.F("Zəif şifrləmə alqoritmləri icazəlidir: %s", "Weak ciphers are allowed: %s", strings.Join(weak, ", ")),
+						i18n.F("Zəif şifrləmə alqoritmləri icazəlidir: %s", "Weak ciphers are allowed: %s", report.Name(strings.Join(weak, ", "))),
 						i18n.F("RC4, DES/3DES, MD5, NULL və EXPORT şifrləri sındırıla bilər; Mozilla «intermediate» siyahısını istifadə et.", "RC4, DES/3DES, MD5, NULL and EXPORT ciphers can be broken; use Mozilla's “intermediate” list."),
 						"ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;")
 				}
@@ -251,10 +251,11 @@ func checkNginx(files []ngxFile) []report.DockerIssue {
 					break
 				}
 				if p, prefix := locationPath(loc); prefix && p != "" && !strings.HasSuffix(p, "/") {
+					p = report.Name(p)
 					add(f, d.Line, "nginx-alias-traversal", "high",
 						i18n.F("alias ilə yol keçidi: location %s sonunda / yoxdur", "Path traversal through alias: location %s has no trailing /", p),
 						i18n.F("«%s../» sorğusu alias qovluğundan bir səviyyə yuxarı çıxır və oradakı faylları verir (off-by-slash).", "A request for “%s../” climbs one level above the alias folder and serves the files there (off-by-slash).", p),
-						"location "+p+"/ { alias "+arg(0)+"; }")
+						"location "+p+"/ { alias "+report.Name(arg(0))+"; }")
 				}
 			case "proxy_set_header":
 				if strings.EqualFold(arg(0), "host") && strings.Contains(arg(1), "$http_host") {
@@ -264,11 +265,11 @@ func checkNginx(files []ngxFile) []report.DockerIssue {
 						"proxy_set_header Host $host;")
 				}
 				if len(d.Args) > 1 && usesURI(d.Args[1:]) {
-					add(f, d.Line, "nginx-crlf", "medium", crlfTitle(), crlfDetail(), strings.ReplaceAll(strings.Join(append([]string{d.Name}, d.Args...), " "), "$uri", "$request_uri")+";")
+					add(f, d.Line, "nginx-crlf", "medium", crlfTitle(), crlfDetail(), crlfFix(d))
 				}
 			case "add_header", "return", "rewrite":
 				if usesURI(d.Args) && (d.Name != "return" || len(d.Args) > 1) {
-					add(f, d.Line, "nginx-crlf", "medium", crlfTitle(), crlfDetail(), strings.ReplaceAll(strings.Join(append([]string{d.Name}, d.Args...), " "), "$uri", "$request_uri")+";")
+					add(f, d.Line, "nginx-crlf", "medium", crlfTitle(), crlfDetail(), crlfFix(d))
 				}
 			case "proxy_pass":
 				for _, v := range []string{"$arg_", "$http_", "$cookie_"} {
@@ -380,8 +381,8 @@ func checkServer(f ngxFile, srv *directive, httpHeaders map[string]bool, snippet
 			}
 			p, _ := locationPath(d)
 			out = append(out, report.DockerIssue{File: f.rel, Line: line, Rule: "nginx-add-header-dropped", Severity: "medium", Facts: lost,
-				Title:  i18n.F("location %s-də add_header yuxarıdakı başlıqları silir", "add_header in location %s drops the inherited headers", p),
-				Detail: i18n.F("nginx-də add_header miras alınmır: location öz add_header-ı olanda bu başlıqlar orada göndərilmir: %s.", "nginx does not merge add_header: once a location has its own, these headers are not sent there: %s.", strings.Join(lost, ", ")),
+				Title:  i18n.F("location %s-də add_header yuxarıdakı başlıqları silir", "add_header in location %s drops the inherited headers", report.Name(p)),
+				Detail: i18n.F("nginx-də add_header miras alınmır: location öz add_header-ı olanda bu başlıqlar orada göndərilmir: %s.", "nginx does not merge add_header: once a location has its own, these headers are not sent there: %s.", report.Name(strings.Join(lost, ", "))),
 				Fix:    "include snippets/security-headers.conf;   # repeat the headers in the location"})
 		})
 	}
@@ -415,6 +416,11 @@ func usesURI(args []string) bool {
 		}
 	}
 	return false
+}
+
+func crlfFix(d *directive) string {
+	s := strings.Join(append([]string{d.Name}, d.Args...), " ")
+	return strings.ReplaceAll(strings.Join(strings.Fields(s), " "), "$uri", "$request_uri") + ";"
 }
 
 func crlfTitle() i18n.T {

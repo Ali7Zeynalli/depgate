@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Ali7Zeynalli/depgate/internal/i18n"
+	"github.com/Ali7Zeynalli/depgate/internal/report"
 )
 
 // Compose Specification (https://github.com/compose-spec/compose-spec): the keys
@@ -136,9 +137,9 @@ func (c *composeCtx) spec(root *yNode, dir string) {
 				continue
 			}
 			c.add(svc, it.Line, "compose-undefined-volume", "high",
-				i18n.F("`%s` volume-u elan olunmayıb", "Volume `%s` is not declared", src),
+				i18n.F("`%s` volume-u elan olunmayıb", "Volume `%s` is not declared", report.Name(src)),
 				i18n.F("Adlı volume yuxarı səviyyədəki `volumes:` bölməsində olmalıdır, yoxsa `docker compose up` xəta verir.", "A named volume must be listed under the top-level `volumes:`, otherwise `docker compose up` fails."),
-				"volumes:\n  "+src+":")
+				"volumes:\n  "+report.Name(src)+":")
 		}
 		// networks must be declared
 		if n := s.get("networks"); n != nil {
@@ -153,8 +154,8 @@ func (c *composeCtx) spec(root *yNode, dir string) {
 			for _, u := range used {
 				if u.Name != "" && u.Name != "default" && !nets[u.Name] {
 					c.add(svc, u.Line, "compose-undefined-network", "high",
-						i18n.F("`%s` şəbəkəsi elan olunmayıb", "Network `%s` is not declared", u.Name),
-						i18n.F("Servisin istifadə etdiyi şəbəkə yuxarı səviyyədəki `networks:` bölməsində olmalıdır.", "A network a service uses must be listed under the top-level `networks:`."), "networks:\n  "+u.Name+":")
+						i18n.F("`%s` şəbəkəsi elan olunmayıb", "Network `%s` is not declared", report.Name(u.Name)),
+						i18n.F("Servisin istifadə etdiyi şəbəkə yuxarı səviyyədəki `networks:` bölməsində olmalıdır.", "A network a service uses must be listed under the top-level `networks:`."), "networks:\n  "+report.Name(u.Name)+":")
 				}
 			}
 		}
@@ -172,13 +173,13 @@ func (c *composeCtx) spec(root *yNode, dir string) {
 				target, ok := names[dep.Name]
 				if !ok {
 					c.add(svc, dep.Line, "compose-unknown-dependency", "high",
-						i18n.F("`%s` adlı servis yoxdur", "There is no service named `%s`", dep.Name),
+						i18n.F("`%s` adlı servis yoxdur", "There is no service named `%s`", report.Name(dep.Name)),
 						i18n.F("depends_on mövcud olmayan servisə istinad edir — compose faylı yüklənmir.", "depends_on points at a service that does not exist — the compose file does not load."), "")
 					continue
 				}
 				if dep.Val != nil && dep.Val.get("condition").str() == "service_healthy" && target != nil && target.get("healthcheck") == nil && target.get("build") == nil {
 					c.add(svc, dep.Line, "compose-healthy-without-healthcheck", "high",
-						i18n.F("`%s` sağlam olmasını gözləyir, amma onun healthcheck-i yoxdur", "Waits for `%s` to be healthy, but it has no healthcheck", dep.Name),
+						i18n.F("`%s` sağlam olmasını gözləyir, amma onun healthcheck-i yoxdur", "Waits for `%s` to be healthy, but it has no healthcheck", report.Name(dep.Name)),
 						i18n.F("`condition: service_healthy` üçün hədəf servisdə healthcheck olmalıdır; yoxsa başlama uğursuz olur.", "`condition: service_healthy` needs a healthcheck on the target service, otherwise start-up fails."),
 						"healthcheck:\n  test: [\"CMD\", \"pg_isready\"]  # adjust to the service")
 				}
@@ -196,7 +197,7 @@ func (c *composeCtx) spec(root *yNode, dir string) {
 				}
 				if _, err := os.Stat(full); err != nil {
 					c.add(svc, line, rule, "medium", what,
-						i18n.F("`%s` tapılmadı — `docker compose up` bu servis üçün xəta verəcək.", "`%s` was not found — `docker compose up` fails for this service.", p), "")
+						i18n.F("`%s` tapılmadı — `docker compose up` bu servis üçün xəta verəcək.", "`%s` was not found — `docker compose up` fails for this service.", report.Name(p)), "")
 				}
 			}
 			for _, it := range envFiles(s.get("env_file")) {
@@ -231,30 +232,30 @@ func (c *composeCtx) spec(root *yNode, dir string) {
 	}
 	if len(noHealth) > 0 {
 		c.add(strings.Join(noHealth, ", "), services.Line, "compose-no-healthcheck", "low",
-			i18n.F("Healthcheck yoxdur: %s", "No healthcheck: %s", strings.Join(noHealth, ", ")),
+			i18n.F("Healthcheck yoxdur: %s", "No healthcheck: %s", report.Name(strings.Join(noHealth, ", "))),
 			i18n.F("Healthcheck olmadan Docker donmuş servisi işlək sayır və depends_on onun hazır olmasını gözləyə bilmir.", "Without a healthcheck Docker treats a hung service as running and depends_on cannot wait for it to be ready."), "")
 	}
 	if len(noRestart) > 0 {
 		c.add(strings.Join(noRestart, ", "), services.Line, "compose-no-restart", "low",
-			i18n.F("Restart siyasəti yoxdur: %s", "No restart policy: %s", strings.Join(noRestart, ", ")),
+			i18n.F("Restart siyasəti yoxdur: %s", "No restart policy: %s", report.Name(strings.Join(noRestart, ", "))),
 			i18n.F("Server yenidən başlayanda və ya proses çökəndə bu servislər özü qalxmır.", "These services do not come back after a crash or a host reboot."), "restart: unless-stopped")
 	}
 	if len(noLimit) > 0 {
 		sort.Strings(noLimit)
 		c.add(strings.Join(noLimit, ", "), services.Line, "compose-no-memory-limit", "low",
-			i18n.F("Yaddaş limiti yoxdur: %s", "No memory limit: %s", strings.Join(noLimit, ", ")),
+			i18n.F("Yaddaş limiti yoxdur: %s", "No memory limit: %s", report.Name(strings.Join(noLimit, ", "))),
 			i18n.F("Limitsiz servis yaddaş sızmasında bütün hostu dondura bilər.", "A service without a limit can take the whole host down with a memory leak."), "mem_limit: 512m")
 	}
 }
 
 func (c *composeCtx) unknown(svc string, line int, key string, known map[string]bool) {
-	fix := ""
-	msg := i18n.F("Compose Specification-da `%s` açarı yoxdur; Docker Compose onu rədd edir və ya nəzərə almır.", "`%s` is not a Compose Specification key; Docker Compose rejects or ignores it.", key)
+	fix, name := "", report.Name(key)
+	msg := i18n.F("Compose Specification-da `%s` açarı yoxdur; Docker Compose onu rədd edir və ya nəzərə almır.", "`%s` is not a Compose Specification key; Docker Compose rejects or ignores it.", name)
 	if s := closest(key, known); s != "" {
 		fix = s + ":"
-		msg = i18n.F("`%s` açarı yoxdur — yəqin `%s` nəzərdə tutulub.", "`%s` is not a valid key — probably `%s`.", key, s)
+		msg = i18n.F("`%s` açarı yoxdur — yəqin `%s` nəzərdə tutulub.", "`%s` is not a valid key — probably `%s`.", name, s)
 	}
-	c.add(svc, line, "compose-unknown-key", "medium", i18n.F("Bilinməyən açar: `%s`", "Unknown key: `%s`", key), msg, fix)
+	c.add(svc, line, "compose-unknown-key", "medium", i18n.F("Bilinməyən açar: `%s`", "Unknown key: `%s`", name), msg, fix)
 }
 
 type envRef struct {

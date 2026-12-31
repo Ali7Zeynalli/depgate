@@ -241,7 +241,7 @@ func status(t target, p *report.Project) string {
 		for _, d := range is {
 			c[d.Severity]++
 		}
-		fmt.Fprintf(&b, "\n## Docker\n- %d high, %d medium, %d low issues in %s (get_docker_issues)\n", c["high"], c["medium"], c["low"], strings.Join(p.DockerFiles, ", "))
+		fmt.Fprintf(&b, "\n## Docker\n- %d high, %d medium, %d low issues in %s (get_docker_issues)\n", c["high"], c["medium"], c["low"], report.Name(strings.Join(p.DockerFiles, ", ")))
 	}
 	if is := report.OpenIssues(p.Server); len(is) > 0 {
 		c := map[string]int{}
@@ -664,7 +664,7 @@ func plan(ps []*report.Project) string {
 			if strings.HasPrefix(d.Rule, "nginx-") || strings.HasPrefix(d.Rule, "caddy-") {
 				kind = "Web server"
 			}
-			fmt.Fprintf(&b, "- %s [%s] %s:%d %s — %s%s\n", kind, d.Severity, d.File, d.Line, d.Service, d.Title.En, prefix(" → `", d.Fix)+map[bool]string{true: "`", false: ""}[d.Fix != ""])
+			fmt.Fprintf(&b, "- %s [%s] %s:%d %s — %s%s\n", kind, d.Severity, report.Name(d.File), d.Line, d.Service, d.Title.En, prefix(" → `", d.Fix)+map[bool]string{true: "`", false: ""}[d.Fix != ""])
 		}
 		if len(dock) > 0 {
 			b.WriteString("\n")
@@ -789,19 +789,19 @@ func runDocker(ctx context.Context, s *Server, args map[string]any) (string, err
 		limit = v
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Docker — %s\nFiles: %s\n\n", p.Name, strings.Join(p.DockerFiles, ", "))
+	fmt.Fprintf(&b, "# Docker — %s\nFiles: %s\n\n", p.Name, report.Name(strings.Join(p.DockerFiles, ", ")))
 	n := 0
 	all := p.Docker
 	if len(p.Server) > 0 || len(p.ServerFiles) > 0 {
 		all = append(append([]report.DockerIssue(nil), p.Docker...), p.Server...)
-		fmt.Fprintf(&b, "Web server configs (nginx / Caddy): %s\n\n", or(strings.Join(p.ServerFiles, ", "), "none — image versions only"))
+		fmt.Fprintf(&b, "Web server configs (nginx / Caddy): %s\n\n", or(report.Name(strings.Join(p.ServerFiles, ", ")), "none — image versions only"))
 	}
 	for _, d := range all {
 		if min[d.Severity] > limit {
 			continue
 		}
 		n++
-		fmt.Fprintf(&b, "- [%s] %s:%d", d.Severity, d.File, d.Line)
+		fmt.Fprintf(&b, "- [%s] %s:%d", d.Severity, report.Name(d.File), d.Line)
 		if d.Service != "" {
 			fmt.Fprintf(&b, " (%s)", d.Service)
 		}

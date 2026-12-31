@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Ali7Zeynalli/depgate/internal/news"
+	"github.com/Ali7Zeynalli/depgate/internal/report"
 )
 
 // ---------- get_news ----------
@@ -64,7 +65,7 @@ func runNews(ctx context.Context, s *Server, args map[string]any) (string, error
 			fmt.Fprintf(&b, "%s\n", untrusted(it.Desc.En, 400))
 		}
 		for _, w := range it.Where {
-			fmt.Fprintf(&b, "- where: %s %s:%d %s\n", w.Dir, w.File, w.Line, w.Image)
+			fmt.Fprintf(&b, "- where: %s %s:%d %s\n", w.Dir, report.Name(w.File), w.Line, report.Name(w.Image))
 		}
 		if it.Fix != "" {
 			fmt.Fprintf(&b, "- fixed in: %s\n", it.Fix)

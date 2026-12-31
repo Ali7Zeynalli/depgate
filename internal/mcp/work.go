@@ -88,7 +88,7 @@ func tasksOf(p *report.Project) []taskDef {
 		if d.Env == "dev" {
 			env = " (dev only)"
 		}
-		t.items = append(t.items, history.WorkItem{Key: issueKey(id, d), Label: fmt.Sprintf("[%s] %s:%d %s%s", d.Severity, d.File, d.Line, d.Title.En, env)})
+		t.items = append(t.items, history.WorkItem{Key: issueKey(id, d), Label: fmt.Sprintf("[%s] %s:%d %s%s", d.Severity, report.Name(d.File), d.Line, d.Title.En, env)})
 		t.issues = append(t.issues, d)
 	}
 	for _, c := range p.Hygiene {
@@ -356,7 +356,7 @@ func runGetTask(ctx context.Context, s *Server, args map[string]any) (string, er
 		fmt.Fprintf(&b, "### Node.js %s → %s\n- %s\n- Change: `%s`\n- Also update every place that pins the version: .nvmrc, .node-version, engines, Dockerfile FROM, CI.\n\n", or(n.Version, fmt.Sprint(n.Line)), or(n.SecurityFix, n.LatestInLine), en(n.Why), cmd(n.Command))
 	}
 	for _, d := range def.issues {
-		fmt.Fprintf(&b, "- [%s] %s:%d%s — %s\n  %s%s\n", d.Severity, d.File, d.Line, prefix(" service ", d.Service), d.Title.En, d.Detail.En, prefix("\n  Use: `", d.Fix)+map[bool]string{true: "`", false: ""}[d.Fix != ""])
+		fmt.Fprintf(&b, "- [%s] %s:%d%s — %s\n  %s%s\n", d.Severity, report.Name(d.File), d.Line, prefix(" service ", d.Service), d.Title.En, d.Detail.En, prefix("\n  Use: `", d.Fix)+map[bool]string{true: "`", false: ""}[d.Fix != ""])
 	}
 	for _, c := range def.checks {
 		fmt.Fprintf(&b, "- %s%s\n  %s%s\n", c.Title.En, prefix(" (", c.File)+map[bool]string{true: ")", false: ""}[c.File != ""], c.Detail.En, prefix("\n  Add: `", c.Fix)+map[bool]string{true: "`", false: ""}[c.Fix != ""])
