@@ -52,10 +52,10 @@ type Scan struct {
 	Lock     string         `json:"lock,omitempty"`  // fingerprint of the lockfile
 	Packages int            `json:"packages"`
 	Summary  report.Summary `json:"sum"`
-	Docker   int            `json:"docker"`
+	Docker   int            `json:"docker"` // without the accepted ones
 	Server   int            `json:"server"`
 	Node     string         `json:"node,omitempty"`
-	NodeNeed string         `json:"nodeNeed,omitempty"`
+	NodeNeed string         `json:"nodeNeed,omitempty"` // "accepted" when the user accepted the risk
 	Items    []Item         `json:"items"`
 	Pkgs     *PkgDiff       `json:"pkgs,omitempty"` // package versions that changed since the scan before
 	// Unchecked are the areas this scan could not check. What the scan before
@@ -105,12 +105,15 @@ type Event struct {
 
 // FromProject makes the record of a scan. lock is the lockfile fingerprint ("" if none).
 func FromProject(p *report.Project, by, agent, lock string) Scan {
-	s := Scan{At: p.ScannedAt, By: by, Agent: agent, Lock: lock, Packages: p.Packages, Summary: p.Summary, Docker: len(p.Docker), Server: len(p.Server), vers: p.Versions}
+	s := Scan{At: p.ScannedAt, By: by, Agent: agent, Lock: lock, Packages: p.Packages, Summary: p.Summary, Docker: len(report.OpenIssues(p.Docker)), Server: len(report.OpenIssues(p.Server)), vers: p.Versions}
 	if s.At.IsZero() {
 		s.At = time.Now().UTC()
 	}
 	if p.Node != nil {
 		s.Node, s.NodeNeed = p.Node.Version, string(p.Node.Need)
+		if p.Node.Accepted != nil {
+			s.NodeNeed = string(report.GroupAccepted)
+		}
 	}
 	for _, u := range p.Unchecked {
 		s.Unchecked = append(s.Unchecked, u.Area)
@@ -123,8 +126,19 @@ func FromProject(p *report.Project, by, agent, lock string) Scan {
 			Group: string(f.Group), Sev: f.Severity, Target: f.Target, Title: clip(f.Title, 120)})
 	}
 	for kind, is := range map[string][]report.DockerIssue{"docker": p.Docker, "server": p.Server} {
+		key := func(d report.DockerIssue) string { return kind + ":" + d.Rule + ":" + d.File + ":" + d.Service }
+		// a key can stand for the same problem on several lines: it is accepted
+		// when all of them are
+		open := map[string]bool{}
+		for _, d := range report.OpenIssues(is) {
+			open[key(d)] = true
+		}
 		for _, d := range is {
-			s.Items = append(s.Items, Item{Key: kind + ":" + d.Rule + ":" + d.File + ":" + d.Service, Pkg: d.File, Kind: kind, Sev: d.Severity, Title: clip(d.Title.En, 120)})
+			it := Item{Key: key(d), Pkg: d.File, Kind: kind, Sev: d.Severity, Title: clip(d.Title.En, 120)}
+			if !open[it.Key] {
+				it.Group = string(report.GroupAccepted)
+			}
+			s.Items = append(s.Items, it)
 		}
 	}
 	sort.Slice(s.Items, func(i, j int) bool { return s.Items[i].Key < s.Items[j].Key })
@@ -160,11 +174,16 @@ func (s *Scan) keepOpen(prev *Scan) {
 			continue
 		}
 		carry = append(carry, it)
+		accepted := it.Group == string(report.GroupAccepted)
 		switch area {
 		case report.AreaDocker:
-			s.Docker++
+			if !accepted {
+				s.Docker++
+			}
 		case report.AreaServer:
-			s.Server++
+			if !accepted {
+				s.Server++
+			}
 		default:
 			kept[it.Pkg+"@"+it.Ver] = true
 			s.Summary.Count(it.finding(), 1)

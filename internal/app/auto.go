@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ali7Zeynalli/depgate/internal/report"
 	"github.com/Ali7Zeynalli/depgate/internal/semver"
 	"github.com/Ali7Zeynalli/depgate/internal/store"
 )
@@ -253,7 +254,16 @@ func (m *Manager) Accept(dirs []string, key, reason string, days int) error {
 	case store.ErrMalware:
 		return newErr("zərərli paketin riskini qəbul etmək olmaz — onu sil", "the risk of a malicious package cannot be accepted — remove it")
 	}
+	m.acceptedNews(key, err)
 	return err
+}
+
+// acceptedNews rebuilds the news when an image of the user's was accepted or
+// undone: what is accepted is no news about their images.
+func (m *Manager) acceptedNews(key string, err error) {
+	if err == nil && (strings.HasPrefix(key, report.AreaDocker+":") || strings.HasPrefix(key, report.AreaServer+":")) {
+		m.kickNews()
+	}
 }
 
 // Unaccept removes an accepted risk.
@@ -261,5 +271,7 @@ func (m *Manager) Unaccept(dirs []string, key string) error {
 	if m.ro != nil {
 		return ErrReadOnly
 	}
-	return m.Store.Unaccept(dirs, key)
+	err := m.Store.Unaccept(dirs, key)
+	m.acceptedNews(key, err)
+	return err
 }

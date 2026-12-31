@@ -177,6 +177,7 @@ func One(ctx context.Context, d *decide.Data, dir string, opt Options) report.Pr
 	docker.SortIssues(p.Server)
 	docker.TagEnv(abs, p.Docker)
 	docker.TagEnv(abs, p.Server)
+	setKeys(abs, root, &p)
 	for _, f := range append(append([]string(nil), p.DockerFiles...), p.ServerFiles...) {
 		if e, _ := docker.EnvOfFile(f); e != "" {
 			if p.FileEnv == nil {

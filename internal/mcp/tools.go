@@ -236,19 +236,25 @@ func status(t target, p *report.Project) string {
 			fmt.Fprintf(&b, "- %s → %s: `%s`\n", x.Name, x.Target, x.Command)
 		}
 	}
-	if len(p.Docker) > 0 {
+	if is := report.OpenIssues(p.Docker); len(is) > 0 {
 		c := map[string]int{}
-		for _, d := range p.Docker {
+		for _, d := range is {
 			c[d.Severity]++
 		}
 		fmt.Fprintf(&b, "\n## Docker\n- %d high, %d medium, %d low issues in %s (get_docker_issues)\n", c["high"], c["medium"], c["low"], strings.Join(p.DockerFiles, ", "))
 	}
-	if len(p.Server) > 0 {
+	if is := report.OpenIssues(p.Server); len(is) > 0 {
 		c := map[string]int{}
-		for _, d := range p.Server {
+		for _, d := range is {
 			c[d.Severity]++
 		}
 		fmt.Fprintf(&b, "\n## Web server (nginx / Caddy)\n- %d high, %d medium, %d low issues (get_docker_issues)\n", c["high"], c["medium"], c["low"])
+	}
+	if rs := p.AcceptedRisks(); len(rs) > 0 {
+		b.WriteString("\n## Accepted by the user outside the packages (leave alone)\n")
+		for _, r := range rs {
+			fmt.Fprintf(&b, "- %s%s — %s\n", r.Where, prefix(" — ", r.Title.En), acceptedNote(*r.Accepted))
+		}
 	}
 	b.WriteString("\nNext: get_fix_plan for the full task, get_code_changes <package> for code edits, check_package before adding a package.\n")
 	return b.String()
@@ -394,10 +400,15 @@ func en(ts []i18n.T) string {
 	return strings.Join(out, "; ")
 }
 
+// acceptedNote tells an agent to leave a finding alone, and why.
+func acceptedNote(a *report.Accepted) string {
+	return fmt.Sprintf("ACCEPTED by the user until %s (reason: %s) — do not change it unless the user asks", a.Until.Format("2006-01-02"), untrusted(a.Reason, 200))
+}
+
 func finding(b *strings.Builder, f report.Finding) {
 	fmt.Fprintf(b, "### %s\n", oneLine(f))
-	if a := f.Accepted; a != nil {
-		fmt.Fprintf(b, "- ACCEPTED by the user until %s (reason: %s) — do not change it unless the user asks\n", a.Until.Format("2006-01-02"), untrusted(a.Reason, 200))
+	if f.Accepted != nil {
+		fmt.Fprintf(b, "- %s\n", acceptedNote(f.Accepted))
 	}
 	if f.About != "" {
 		fmt.Fprintf(b, "- Package: %s\n", untrusted(f.About, 200))
@@ -614,12 +625,12 @@ func plan(ps []*report.Project) string {
 			return fs[i].Priority > fs[j].Priority
 		})
 		var dock []report.DockerIssue
-		for _, d := range append(append([]report.DockerIssue(nil), p.Docker...), p.Server...) {
+		for _, d := range append(report.OpenIssues(p.Docker), report.OpenIssues(p.Server)...) {
 			if d.Severity != "low" {
 				dock = append(dock, d)
 			}
 		}
-		node := p.Node != nil && p.Node.Need != report.NeedNone && p.Node.Need != report.NeedOptional
+		node := p.Node != nil && p.Node.Need != report.NeedNone && p.Node.Need != report.NeedOptional && p.Node.Accepted == nil
 		if len(fs)+len(p.Bundles)+len(dock) == 0 && !node {
 			continue
 		}
@@ -787,6 +798,9 @@ func runDocker(ctx context.Context, s *Server, args map[string]any) (string, err
 		fmt.Fprintf(&b, " %s — %s — %s", d.Rule, d.Title.En, d.Detail.En)
 		if d.Fix != "" {
 			fmt.Fprintf(&b, "\n  → `%s`", strings.ReplaceAll(d.Fix, "\n", " ⏎ "))
+		}
+		if d.Accepted != nil {
+			b.WriteString("\n  " + acceptedNote(d.Accepted))
 		}
 		b.WriteString("\n")
 	}

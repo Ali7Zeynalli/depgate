@@ -155,7 +155,7 @@ func Build(ctx context.Context, f sources.Fetcher, ps []*report.Project, o Optio
 
 	// 1. mine: what DepGate already found about the images (no network here)
 	for _, p := range ps {
-		for _, d := range append(append([]report.DockerIssue(nil), p.Docker...), p.Server...) {
+		for _, d := range append(report.OpenIssues(p.Docker), report.OpenIssues(p.Server)...) {
 			sev, ok := issueKinds[d.Rule]
 			if !ok {
 				continue

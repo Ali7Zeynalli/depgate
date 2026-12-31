@@ -549,6 +549,10 @@ func printSummary(w io.Writer, rep *report.Report) {
 				fmt.Fprintf(w, L("  ~ %s %s: risk qəbul edilib %s tarixinədək — %s\n", "  ~ %s %s: risk accepted until %s — %s\n"), f.Pkg, f.Current, a.Until.Format("2006-01-02"), a.Reason)
 			}
 		}
+		for _, r := range p.AcceptedRisks() {
+			a := *r.Accepted
+			fmt.Fprintf(w, L("  ~ %s: risk qəbul edilib %s tarixinədək — %s\n", "  ~ %s: risk accepted until %s — %s\n"), strings.TrimSpace(r.Where+" "+r.Title.In(lang)), a.Until.Format("2006-01-02"), a.Reason)
+		}
 		var urgent []report.Finding
 		for _, f := range p.Findings {
 			if f.Group == report.GroupNowEasy || f.Group == report.GroupNowCode {
@@ -567,7 +571,7 @@ func printSummary(w io.Writer, rep *report.Report) {
 			}
 			fmt.Fprintf(w, "  - %s %s%s [%s, P%d]\n", f.Pkg, f.Current, arrow, orKind(f), f.Priority)
 		}
-		if p.Node != nil && p.Node.Need == report.NeedNow {
+		if p.Node != nil && p.Node.Need == report.NeedNow && p.Node.Accepted == nil {
 			fmt.Fprintf(w, "  - Node: %s\n", i18n.Join(p.Node.Why, lang, "; "))
 		}
 		if len(p.Errors) > 0 {

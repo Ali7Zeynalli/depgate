@@ -199,6 +199,12 @@ type DockerIssue struct {
 	// "prod" when its name says production, "" unknown (treated as production)
 	Env    string  `json:"env,omitempty"`
 	EnvWhy *i18n.T `json:"envWhy,omitempty"`
+	// Key names this one finding when the user accepts its risk. It holds the
+	// rule, the severity, the place and the line it is about, so an acceptance
+	// ends by itself when one of them changes (another image tag, a worse
+	// severity). "" in reports saved by an older version.
+	Key      string    `json:"key,omitempty"`
+	Accepted *Accepted `json:"accepted,omitempty"` // the user accepted the risk until a date
 }
 
 // AIRules are instructions for AI coding agents, generated from the versions the
@@ -257,6 +263,8 @@ type Node struct {
 	Why          []i18n.T     `json:"why"`
 	Command      string       `json:"command,omitempty"` // e.g. FROM node:22.23.4-bookworm-slim
 	Vulns        []NodeVuln   `json:"vulns,omitempty"`   // core vulnerabilities affecting Version (Node.js security WG)
+	Key          string       `json:"key,omitempty"`     // like DockerIssue.Key; "" when there is nothing to accept
+	Accepted     *Accepted    `json:"accepted,omitempty"`
 }
 
 // NodeVuln is a Node.js core vulnerability that affects the project's version.
@@ -282,6 +290,9 @@ type Check struct {
 	Detail i18n.T `json:"detail"`
 	Fix    string `json:"fix,omitempty"` // a line to add (code only)
 	File   string `json:"file,omitempty"`
+	Key    string `json:"key,omitempty"` // like DockerIssue.Key; "" when OK
+
+	Accepted *Accepted `json:"accepted,omitempty"`
 }
 
 type Finding struct {
@@ -319,7 +330,7 @@ type Accepted struct {
 	Reason string    `json:"reason"`
 	At     time.Time `json:"at"`
 	Until  time.Time `json:"until"`
-	Group  Group     `json:"group"` // the group DepGate gave it
+	Group  Group     `json:"group"` // the group DepGate gave it ("" outside the packages)
 	// File is set when the acceptance comes from a depgate-accept.json in the
 	// project (shared with the team and CI); it is changed by editing that file.
 	File string `json:"file,omitempty"`

@@ -12,7 +12,8 @@ import (
 )
 
 // Acceptance is a risk the user accepted for one finding of one project, until a date.
-// The finding key contains the version, so it ends by itself when the version changes.
+// The finding key contains the version (packages, Node.js) or the line of the file
+// (Docker, web server), so it ends by itself when that changes.
 type Acceptance struct {
 	Dir    string    `json:"dir"`
 	File   string    `json:"-"` // from a depgate-accept.json
@@ -81,6 +82,9 @@ func (s *Store) Accept(dirs []string, key, reason string, until time.Time) error
 				}
 			}
 			if !found {
+				pkg, found = nameOf(r, key)
+			}
+			if !found {
 				continue
 			}
 		}
@@ -88,6 +92,16 @@ func (s *Store) Accept(dirs []string, key, reason string, until time.Time) error
 		as = append(as, Acceptance{Dir: d, Key: key, Pkg: pkg, Reason: reason, At: now, Until: until.UTC()})
 	}
 	return s.saveAcceptances(as)
+}
+
+// nameOf says in a few words which finding outside the packages has key.
+func nameOf(p *report.Project, key string) (string, bool) {
+	for _, r := range p.Risks() {
+		if r.Key == key {
+			return r.Where, true
+		}
+	}
+	return "", false
 }
 
 // Unaccept removes the acceptance of key in dirs.
@@ -126,7 +140,8 @@ func (s *Store) saveAcceptances(as []Acceptance) error {
 	return writeAtomic(s.acceptPath(), b)
 }
 
-// applyAccepted moves accepted findings into GroupAccepted (and back when an
+// applyAccepted moves accepted package findings into GroupAccepted and marks the
+// accepted Docker, web server, Node.js and setup findings (and back when an
 // acceptance was removed or has ended), then recounts the summary. Idempotent.
 // Acceptances come from this computer (accepted.json) and from a
 // depgate-accept.json in the project or a parent folder.
@@ -162,6 +177,12 @@ func ApplyAcceptances(p *report.Project, as []Acceptance) {
 	}
 	if changed {
 		p.Summary = report.Summarize(p.Findings)
+	}
+	for _, r := range p.Risks() {
+		*r.Accepted = nil
+		if a, ok := by[r.Key]; ok && r.Key != "" {
+			*r.Accepted = &report.Accepted{Reason: a.Reason, At: a.At, Until: a.Until, File: a.File}
+		}
 	}
 }
 

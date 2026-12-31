@@ -74,10 +74,10 @@ func tasksOf(p *report.Project) []taskDef {
 		t.items = append(t.items, history.WorkItem{Key: findingKey(f), Label: label})
 		t.findings = append(t.findings, f)
 	}
-	if n := p.Node; n != nil && n.Need == report.NeedNow {
+	if n := p.Node; n != nil && n.Need == report.NeedNow && n.Accepted == nil {
 		by["node"].items = append(by["node"].items, history.WorkItem{Key: "node:" + n.Version, Label: "Node.js " + or(n.Version, fmt.Sprint(n.Line)) + " → " + or(n.SecurityFix, n.LatestInLine)})
 	}
-	for _, d := range append(append([]report.DockerIssue(nil), p.Docker...), p.Server...) {
+	for _, d := range append(report.OpenIssues(p.Docker), report.OpenIssues(p.Server)...) {
 		if d.Severity == "low" {
 			continue
 		}
@@ -94,7 +94,7 @@ func tasksOf(p *report.Project) []taskDef {
 		t.issues = append(t.issues, d)
 	}
 	for _, c := range p.Hygiene {
-		if c.OK {
+		if c.OK || c.Accepted != nil {
 			continue
 		}
 		t := by["setup"]
@@ -155,12 +155,16 @@ func runOverview(ctx context.Context, s *Server, args map[string]any) (string, e
 	var b strings.Builder
 	fmt.Fprintf(&b, "# DepGate — what to do in %s\n\nPath: %s · package manager: %s · scanned: %s\n\n", p.Name, p.Dir, or(p.Manager, "npm"), p.ScannedAt.Format("2006-01-02 15:04"))
 	open := notChecked(p)
+	accepted := ""
+	if n := p.Summary.Accepted + len(p.AcceptedRisks()); n > 0 {
+		accepted = fmt.Sprintf("Accepted risks (%d) are left alone on purpose.\n", n)
+	}
 	if len(ts) == 0 && open != "" {
-		b.WriteString("Nothing was found in what could be checked, but not everything could be:\n" + open)
+		b.WriteString("Nothing was found in what could be checked, but not everything could be:\n" + open + accepted)
 		return b.String(), nil
 	}
 	if len(ts) == 0 {
-		b.WriteString("Nothing to do: no malware, no update needed now, no Node.js, Docker, web server or setup issue. Tell the user.\n")
+		b.WriteString("Nothing to do: no malware, no update needed now, no open Node.js, Docker, web server or setup issue. Tell the user.\n" + accepted)
 		return b.String(), nil
 	}
 	b.WriteString("STOP before changing anything. Show the user this checklist as it is and ask which tasks to do now (default: the order below). Do not edit any file and do not install anything until the user has answered. Then call start_tasks with the chosen ids.\n\n")
@@ -174,9 +178,7 @@ func runOverview(ctx context.Context, s *Server, args map[string]any) (string, e
 			fmt.Fprintf(&b, "   - %s\n", it.Label)
 		}
 	}
-	if n := p.Summary.Accepted; n > 0 {
-		fmt.Fprintf(&b, "\nAccepted risks (%d) are left alone on purpose.\n", n)
-	}
+	b.WriteString(prefix("\n", accepted))
 	if n := p.Summary.Optional; n > 0 {
 		fmt.Fprintf(&b, "Optional updates (%d) are not in the list; do them only if the user asks.\n", n)
 	}
