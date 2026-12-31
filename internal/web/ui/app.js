@@ -414,6 +414,18 @@
     accInfo: ["Risk qəbul edilib — {0} tarixinədək. Səbəb: ", "Risk accepted until {0}. Reason: "],
     accFrom: ["Əvvəlki qrup: {0} · qəbul tarixi {1}", "Was: {0} · accepted on {1}"],
     accChip: ["qəbul edilib", "accepted"],
+    accHelpOut: ["Bu tapıntı sayğaclardan, AI prompt-undan və agent tapşırıqlarından çıxır, «Risk qəbul edilib» siyahısında qalır. Silinmir:", "The finding leaves the counts, the AI prompt and the agent tasks and stays in the “Risk accepted” list. It is not deleted:"],
+    accBackFile: ["müddət bitəndə, faylın həmin sətri (məs. image versiyası) və ya dərəcəsi dəyişəndə yenidən açılır.", "it opens again when the period ends, or when that line of the file (the image version, for example) or its severity changes."],
+    accBackNode: ["müddət bitəndə, Node.js versiyası və ya vəziyyəti dəyişəndə yenidən açılır.", "it opens again when the period ends, or when the Node.js version or its state changes."],
+    accBackSetup: ["müddət bitəndə yenidən açılır.", "it opens again when the period ends."],
+    accListHelp: ["Sayılmır, AI prompt-una və agent tapşırıqlarına düşmür. Müddət bitəndə özü qayıdır.", "Not counted, not in the AI prompt and not an agent task. Each comes back by itself when its period ends."],
+    accNothingOpen: ["Açıq problem yoxdur.", "Nothing is open."],
+    accN: ["{0} risk qəbul edilib", "{0} risks accepted"],
+    accN1: ["1 risk qəbul edilib", "1 risk accepted"],
+    accNotMet: ["{0} — yerinə yetirilməyib", "{0} — not met"],
+    accOn: ["Qəbul tarixi: {0}", "Accepted on {0}"],
+    accUndoOf: ["Geri al: {0}", "Undo: {0}"],
+    accOpenAgain: ["Tapıntı yenidən açıqdır", "The finding is open again"],
     accFromFile: ["Komandanın faylından — dəyişmək üçün faylı redaktə et:", "From the team file — edit it to change:"],
     accExpTitle: ["CI və komanda üçün", "For CI and your team"],
     accExpHelp: ["depgate-accept.json-u yüklə və layihənin (və ya repo-nun) kök qovluğuna qoy: depgate --ci və komandandakı hər DepGate bu riskləri eyni cür qəbul edəcək. DepGate faylı özü yazmır.", "Download depgate-accept.json and put it in the project (or repository) root: depgate --ci and every DepGate on your team treat these risks the same way. DepGate never writes the file itself."],
@@ -1137,7 +1149,7 @@
           r.manager ? el("span", { class: "pc" }, r.manager) : null,
           el("span", { class: "pc" }, t("packages", r.packages || 0)),
           el("span", { class: "pc" + (r.lockfile ? "" : " warn") }, r.lockfile || t("noLockfile")),
-          nd ? el("span", { class: "pc" + (nd.need === "now" ? " hi" : "") }, "Node " + (nd.version || nd.line || "?")) : null,
+          nd ? el("span", { class: "pc" + (nodeDue(nd) ? " hi" : "") }, "Node " + (nd.version || nd.line || "?")) : null,
           r.repo ? el("span", { class: "pc" }, r.repo) : null),
         r.approximate ? el("div", { class: "sub warntext" }, t("approx")) : null),
       healthCard(ctx));
@@ -1157,14 +1169,30 @@
   // A package in devDependencies is dev; a Docker or server file is dev when its
   // name, stage or compose profile says so, or when the user marked it.
   const isDevIssue = (d) => d.env === "dev";
+  // a risk the user accepted (Docker, web server, Node.js, setup) is shown apart:
+  // it does not count and is no task
+  const openOnly = (is) => (is || []).filter((x) => !x.accepted);
+  const acceptedOnly = (is) => (is || []).filter((x) => x.accepted);
+  const splitIssues = (is) => ({ issues: openOnly(is), accepted: acceptedOnly(is) });
+  const nodeDue = (n) => !!n && n.need === "now" && !n.accepted;
+  const badChecks = (r) => openOnly(r.hygiene).filter((h) => !h.ok);
+  // the issues of several projects, each file once: open when it is open in one of them
+  function mergeIssues(ps, kind) {
+    const m = new Map();
+    for (const p of ps) for (const d of (p.report && p.report[kind]) || []) {
+      const abs = joinPath(p.dir, d.file), k = abs + "|" + (d.key || d.line + "|" + d.rule + "|" + (d.service || "")), had = m.get(k);
+      if (!had || (had.accepted && !d.accepted)) m.set(k, { ...d, abs });
+    }
+    return [...m.values()];
+  }
   function envView(ctx) {
     const e = state.env;
     if (e === "all") return ctx;
     const keep = (dev) => (e === "dev") === dev;
+    const view = (dk) => ({ ...dk, issues: dk.issues.filter((d) => keep(isDevIssue(d))), accepted: dk.accepted.filter((d) => keep(isDevIssue(d))) });
     // malware stays in every view: in devDependencies it runs on your machine and in CI
     return { ...ctx, entries: ctx.entries.filter((x) => x.f.kind === "malware" || keep(!!x.f.dev)),
-      docker: { ...ctx.docker, issues: ctx.docker.issues.filter((d) => keep(isDevIssue(d))) },
-      server: { ...ctx.server, issues: ctx.server.issues.filter((d) => keep(isDevIssue(d))) } };
+      docker: view(ctx.docker), server: view(ctx.server) };
   }
   function envSwitch() {
     const set = (v) => { state.env = v; try { localStorage.setItem("depgate-env", v); } catch {} render(); };
@@ -1176,18 +1204,18 @@
   // what the environment selector of a Docker/server file needs: whose file it is and its state
   const fileRef = (p, f, label) => ({ dir: p.dir, file: f, label, auto: (p.report.fileEnv || {})[f] || "", mark: (p.report.envMarks || {})[f] || "" });
   function projectCtx(p) {
-    const r = p.report;
+    const r = p.report, issues = (is) => splitIssues((is || []).map((d) => ({ ...d, abs: joinPath(p.dir, d.file) })));
     return {
       reps: [p], dir: p.dir, g: null, hkey: "only:" + p.dir,
       entries: (r.findings || []).map((f) => ({ f, where: null, rep: r })),
       card: (e) => card(e.f, r, null, null, true),
       bulk: (es) => { const c = bulkCommand(es.map((e) => e.f), r.manager); return c ? el("div", { class: "bulk" }, el("code", null, c), copyBtn(c)) : null; },
       bundles: (r.bundles || []).map((b) => bundleCard(b)),
-      docker: { issues: r.docker || [], files: r.dockerFiles || [], label: null, ref: (f) => fileRef(p, f, f) },
-      server: { issues: r.server || [], files: r.serverFiles || [], label: null, ref: (f) => fileRef(p, f, f) },
+      docker: { ...issues(r.docker), files: r.dockerFiles || [], label: null, ref: (f) => fileRef(p, f, f) },
+      server: { ...issues(r.server), files: r.serverFiles || [], label: null, ref: (f) => fileRef(p, f, f) },
       nodes: r.node ? [{ label: "", n: r.node }] : [],
-      hygBad: (r.hygiene || []).filter((h) => !h.ok).length,
-      env: () => el("div", { class: "side" }, nodeCard(r), hygieneCard(r)),
+      hygBad: badChecks(r).length,
+      env: () => el("div", { class: "side" }, nodeCard(r, p.dir), hygieneCard(r, p.dir)),
       migs: (e) => (e.f.migrate || []).map((m) => ({ m, label: "" })),
       errors: r.errors || [],
       extra: null,
@@ -1218,7 +1246,7 @@
     const ds = [...ctx.docker.issues, ...ctx.server.issues];
     const sev = (s) => ds.filter((d) => d.severity === s).length;
     const mal = es.filter((e) => e.f.kind === "malware");
-    const nodeNow = ctx.nodes.some((x) => x.n.need === "now");
+    const nodeNow = ctx.nodes.some((x) => nodeDue(x.n));
     // a folder shows a finding once; "in projects" counts every project that has it (like the side list and History)
     const occ = (e) => (e.where ? e.where.length : 1);
     const inProj = (grp) => es.filter((e) => e.f.group === grp).reduce((a, e) => a + occ(e), 0);
@@ -1229,9 +1257,9 @@
     const important = es.filter((e) => e.f.group !== "accepted" && e.f.group !== "ok" &&
       (e.f.kind === "malware" || e.f.kind === "removed" || e.f.severity === "critical" || e.f.severity === "high" || e.f.group === "now_easy" || e.f.group === "now_code"))
       .reduce((a, e) => a + occ(e), 0);
-    const nodeTasks = ctx.nodes.filter((x) => x.n.need === "now").length;
+    const nodeTasks = ctx.nodes.filter((x) => nodeDue(x.n)).length;
     const un = uncheckedOf(ctx.reps), isUn = (...as) => un.some((u) => as.includes(u.area));
-    return { un, isUn, n, inProj, migs, hits, hitsLater, pkgsNow, pkgsNowZero, pkgsLater, ds, high: sev("high"), medium: sev("medium"), low: sev("low"), mal, nodeNow,
+    return { un, isUn, n, inProj, migs, hits, hitsLater, pkgsNow, pkgsNowZero, pkgsLater, ds, dsAcc: ctx.docker.accepted.length + ctx.server.accepted.length, high: sev("high"), medium: sev("medium"), low: sev("low"), mal, nodeNow,
       malProj: mal.reduce((a, e) => a + occ(e), 0),
       urgent: n("now_easy") + n("now_code"), urgentProj: inProj("now_easy") + inProj("now_code"),
       tasks: important + nodeTasks + sev("high"), total, clean: Math.max(0, total - flagged),
@@ -1315,7 +1343,7 @@
       ai: ["", ""],
       history: ["", ""],
     };
-    const hasServer = ctx.server.files.length > 0 || si.length > 0;
+    const hasServer = ctx.server.files.length > 0 || si.length > 0 || ctx.server.accepted.length > 0;
     const tabs = TABS.filter((k) => k !== "server" || hasServer);
     const tab = tabs.includes(state.tab) ? state.tab : "overview";
     const bar = el("div", { class: "tabs", role: "tablist", "aria-label": t("sections") }, tabs.map((k) => el("button", {
@@ -1328,9 +1356,9 @@
         const b = $(".tabs [aria-selected=true]"); if (b) b.focus();
       },
     }, t(TABL[k]), info[k][0] ? el("span", { class: "n " + info[k][1] }, info[k][0]) : null)));
-    const body = tab === "packages" ? packagesTab(ctx) : tab === "code" ? codeTab(x.migs) : tab === "docker" ? dockerTab(ctx.docker, "docker", x.isUn("docker"))
-      : tab === "server" ? dockerTab(ctx.server, "server", x.isUn("server"))
-      : tab === "env" ? ctx.env() : tab === "ai" ? aiTab(ctx) : tab === "history" ? historyTab(ctx) : overviewTab(ctx, x);
+    const body = tab === "packages" ? packagesTab(ctx) : tab === "code" ? codeTab(x.migs) : tab === "docker" ? dockerTab(ctx.docker, "docker", x.isUn("docker"), ctx)
+      : tab === "server" ? dockerTab(ctx.server, "server", x.isUn("server"), ctx)
+      : tab === "env" ? [ctx.env(), ctx.reps.some((p) => [p.report.node, ...(p.report.hygiene || [])].some((v) => v && v.accepted)) ? acceptExport(ctx) : null] : tab === "ai" ? aiTab(ctx) : tab === "history" ? historyTab(ctx) : overviewTab(ctx, x);
     const out = el("div", null, uncheckedBox(ctx), envSwitch(), tilesOf(ctx, x), bar, el("div", { class: "tabbody", role: "tabpanel", "aria-label": t(TABL[tab]) }, body));
     requestAnimationFrame(() => { const b = out.querySelector(".tabs [aria-selected=true]"); if (b && b.scrollIntoView && b.parentNode.scrollWidth > b.parentNode.clientWidth) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });
     return out;
@@ -1354,7 +1382,7 @@
         cmd, tab: "packages", o: { grp: f.group, open: keyOf(f) },
       });
     }
-    for (const x of ctx.nodes) if (x.n.need === "now") S.push({ score: 250, lvl: "hi", tag: "Node", title: (x.label ? x.label + ": " : "") + nodeLine(x.n), sub: tr((x.n.why || [])[0]), cmd: x.n.command && ctx.nodes.length === 1 ? x.n.command.split("   #")[0] : "", tab: "env" });
+    for (const x of ctx.nodes) if (nodeDue(x.n)) S.push({ score: 250, lvl: "hi", tag: "Node", title: (x.label ? x.label + ": " : "") + nodeLine(x.n), sub: tr((x.n.why || [])[0]), cmd: x.n.command && ctx.nodes.length === 1 ? x.n.command.split("   #")[0] : "", tab: "env" });
     for (const [is, tab, tag, score] of [[ctx.docker.issues, "docker", "Docker", 220], [ctx.server.issues, "server", t("tagServer"), 230]]) {
       const lab = tab === "docker" ? ctx.docker.label : ctx.server.label;
       for (const d of is) if (d.severity === "high") S.push({ score, lvl: "warn", tag, title: tr(d.title), sub: (lab ? lab(d) : d.file) + (d.line ? ":" + d.line : "") + (d.service ? " · " + d.service : ""), tab });
@@ -1384,7 +1412,7 @@
     // docker and web server by severity
     const files = [...ctx.docker.files, ...ctx.server.files];
     const ds = el("button", { class: "card ocard", onclick: () => goTab(ctx.docker.issues.length || !ctx.server.issues.length ? "docker" : "server") },
-      el("span", { class: "oh" }, el("span", { class: "h3" }, t("tileDs")), el("span", { class: "quiet small" }, x.ds.length ? t("dockerN", x.ds.length) : x.isUn("docker", "server") ? t("hUnk") : files.length ? "✓" : "")),
+      el("span", { class: "oh" }, el("span", { class: "h3" }, t("tileDs")), el("span", { class: "quiet small" }, x.ds.length ? t("dockerN", x.ds.length) : x.isUn("docker", "server") ? t("hUnk") : x.dsAcc ? tn("accN", x.dsAcc) : files.length ? "✓" : "")),
       files.length || x.ds.length ? el("span", { class: "sev3" },
         el("span", { class: "s hi" }, el("b", null, x.high), t("sevHigh")),
         el("span", { class: "s warn" }, el("b", null, x.medium), t("sevModerate")),
@@ -1393,10 +1421,10 @@
     // Node.js
     const nd = ctx.nodes.length === 1 ? ctx.nodes[0].n : null, target = nd && (nd.securityFix || nd.latestInLine);
     const node = el("button", { class: "card ocard", onclick: () => goTab("env") },
-      el("span", { class: "oh" }, el("span", { class: "h3" }, "Node.js"), x.nodeNow ? el("span", { class: "chip sev-high" }, t("needNow")) : x.isUn("node") ? el("span", { class: "chip lvl-unk" }, t("hUnk")) : ctx.nodes.length ? el("span", { class: "chip ok" }, "✓") : null),
+      el("span", { class: "oh" }, el("span", { class: "h3" }, "Node.js"), x.nodeNow ? el("span", { class: "chip sev-high" }, t("needNow")) : x.isUn("node") ? el("span", { class: "chip lvl-unk" }, t("hUnk")) : ctx.nodes.some((z) => z.n.accepted) ? el("span", { class: "chip accepted" }, t("accChip")) : ctx.nodes.length ? el("span", { class: "chip ok" }, "✓") : null),
       nd ? el("span", { class: "nver" }, nd.version || nd.line || "?", target && nd.version && target !== nd.version ? [el("span", { class: "arr" }, " → "), el("b", null, target)] : null) : null,
       el("span", { class: "quiet small" }, nd ? [nd.lts ? "LTS " + nd.lts : "", nd.eol ? "EOL " + nd.eol : "", x.isUn("node") && !x.nodeNow ? t("hUnk") : needText("node", nd.need)].filter(Boolean).join(" · ")
-        : ctx.nodes.length ? t("nodeN", ctx.nodes.length, ctx.nodes.filter((z) => z.n.need === "now").length) : t("noNode")),
+        : ctx.nodes.length ? t("nodeN", ctx.nodes.length, ctx.nodes.filter((z) => nodeDue(z.n)).length) : t("noNode")),
       el("span", { class: "quiet small" }, t("hygiene") + ": " + (ctx.hygBad ? t("hygBad", ctx.hygBad) : t("hygOk"))));
     // last scans
     const hist = !st.readOnly ? slot(ctx.hkey, (h) => {
@@ -1530,14 +1558,28 @@
     return el("label", { class: "envmark quiet small" }, t("envMark"), " ", sel);
   }
   const dirOf = (f) => { const i = f.lastIndexOf("/"); return i < 0 ? "" : f.slice(0, i + 1); };
-  function dockerTab(dk, kind, unchecked) {
-    const srv = kind === "server";
-    if (!dk.issues.length && unchecked) return el("div", { class: "empty" }, t("unFirst"));
+  // one Docker or web server finding; where: how its place is written
+  const issueRow = (d, where, tag) => el("div", { class: "ditem" },
+    el("div", { class: "drow" }, el("span", { class: "chip " + (SEVC[d.severity] || "") }, d.severity),
+      tag ? el("span", { class: "chip envc", title: tr(d.envWhy) || "" }, t("envChip")) : null,
+      el("b", null, tr(d.title)),
+      el("span", { class: "quiet small" }, where + (d.service ? " · " + d.service : "") + (d.envWhy && isDevIssue(d) ? " · " + tr(d.envWhy) : ""))),
+    tr(d.detail) ? el("div", { class: "d" }, el("span", { class: "lbl" }, t("issueWhy")), " ", tr(d.detail)) : null,
+    d.fix ? el("div", { class: "d" }, el("span", { class: "lbl" }, t("issueFix")), " ", el("code", { class: "dfix" }, d.fix)) : null,
+    riskBlock({ accepted: d.accepted, name: d.file.split("/").pop() + (d.line ? ":" + d.line : "") + (d.service ? " (" + d.service + ")" : ""), title: tr(d.title), back: "accBackFile" }, [{ dirs: issueDirs(d), key: d.key }]));
+  function dockerTab(dk, kind, unchecked, ctx) {
+    const srv = kind === "server", labelOf = (d) => dk.label ? dk.label(d) : d.file;
+    const acc = dk.accepted.length ? [el("section", { class: "card accsec" },
+      el("div", { class: "h3" }, t("gAccepted"), " ", el("span", { class: "chip" }, dk.accepted.length)),
+      el("div", { class: "quiet small" }, t("accListHelp")),
+      dk.accepted.map((d) => issueRow(d, labelOf(d) + (d.line ? ":" + d.line : ""), isDevIssue(d)))), acceptExport(ctx)] : null;
+    if (!dk.issues.length && unchecked) return [el("div", { class: "empty" }, t("unFirst")), acc];
+    if (!dk.issues.length && acc) return [el("div", { class: "card" }, t("accNothingOpen")), acc];
     if (!dk.files.length && !dk.issues.length) return el("div", { class: "empty" }, t("dockerNone"));
     const checked = dk.files.length ? el("div", { class: "quiet small" }, t("dockerFiles", dk.files.join(", "))) : null;
     if (!dk.issues.length) return el("div", { class: "card" }, el("div", null, t("dockerOk", dk.files.join(", "))));
     const by = new Map();
-    for (const d of dk.issues) { const f = dk.label ? dk.label(d) : d.file; if (!by.has(f)) by.set(f, []); by.get(f).push(d); }
+    for (const d of dk.issues) { const f = labelOf(d); if (!by.has(f)) by.set(f, []); by.get(f).push(d); }
     // grouped by the folder the files are in, so it is clear where each one lives
     const folders = new Map();
     for (const [file, ds] of by) { const d = dirOf(file); if (!folders.has(d)) folders.set(d, []); folders.get(d).push([file, ds]); }
@@ -1550,17 +1592,11 @@
           devFile ? el("span", { class: "chip envc", title: tr(ds[0].envWhy) || "" }, t("envChip")) : null,
           el("span", { class: "quiet small" }, t("dockerN", ds.length)),
           el("span", { class: "grow" }), envSelect(ref)),
-        ds.map((d) => el("div", { class: "ditem" },
-          el("div", { class: "drow" }, el("span", { class: "chip " + (SEVC[d.severity] || "") }, d.severity),
-            !devFile && isDevIssue(d) ? el("span", { class: "chip envc", title: tr(d.envWhy) || "" }, t("envChip")) : null,
-            el("b", null, tr(d.title)),
-            el("span", { class: "quiet small" }, (d.line ? file.split("/").pop() + ":" + d.line : "") + (d.service ? " · " + d.service : "") + (d.envWhy && isDevIssue(d) ? " · " + tr(d.envWhy) : ""))),
-          tr(d.detail) ? el("div", { class: "d" }, el("span", { class: "lbl" }, t("issueWhy")), " ", tr(d.detail)) : null,
-          d.fix ? el("div", { class: "d" }, el("span", { class: "lbl" }, t("issueFix")), " ", el("code", { class: "dfix" }, d.fix)) : null)));
+        ds.map((d) => issueRow(d, d.line ? file.split("/").pop() + ":" + d.line : "", !devFile && isDevIssue(d))));
     };
     return [el("div", { class: "ghelp" }, t(srv ? "serverHelp" : "dockerHelp"), " ", t("readOnlyNote")),
       [...folders].map(([d, files]) => folders.size > 1 ? el("div", { class: "dfolder" }, el("div", { class: "h3 dfname" }, "📁 ", d || "./"), files.map(fileCard)) : files.map(fileCard)),
-      checked];
+      acc, checked];
   }
   function aiTab(ctx) {
     const scanned = ctx.reps.filter((p) => p.report);
@@ -1590,19 +1626,55 @@
     }
     if (f.group === "ok") return null;
     if (f.kind === "malware") return null;
-    return el("div", { class: "accrow" }, el("button", { class: "small ghost acc", onclick: () => openAccept(f, dirs) }, t("accBtn")));
+    return el("div", { class: "accrow" }, el("button", { class: "small ghost acc", onclick: () => openAccept({ name: f.pkg + " " + f.current, title: f.title, help: t("accHelp", f.pkg) }, [{ dirs, key: f.key }]) }, t("accBtn")));
+  }
+  // every project that has this finding: the compose file of a whole repository is one file
+  const issueDirs = (d) => (st.projects || []).filter((p) => p.report && [...(p.report.docker || []), ...(p.report.server || [])]
+    .some((x) => x.key === d.key && joinPath(p.dir, x.file) === d.abs)).map((p) => p.dir);
+  // the same for a finding outside the packages. targets: [{ dirs, key }]; a report
+  // of an older version has no keys, then there is no button until the next scan
+  function riskBlock(r, targets) {
+    const a = r.accepted;
+    if (!a) {
+      if (st.readOnly || !targets.length || !targets.every((x) => x.key)) return null;
+      return el("div", { class: "accrow" }, el("button", { class: "small ghost acc", "aria-label": t("accTitle", r.name + (r.title ? " — " + r.title : "")),
+        onclick: () => openAccept({ name: r.name, title: r.title, help: t("accHelpOut") + " " + t(r.back) }, targets) }, t("accBtn")));
+    }
+    return el("div", { class: "accbox" },
+      el("div", null, r.who ? el("div", { class: "quiet small" }, r.who) : null, el("b", null, t("accInfo", String(a.until).slice(0, 10))), a.reason),
+      a.at && !a.at.startsWith("0001") ? el("div", { class: "quiet small" }, t("accOn", String(a.at).slice(0, 10))) : null,
+      a.file ? el("div", { class: "quiet small" }, t("accFromFile"), " ", el("code", null, a.file)) : st.readOnly ? null : el("button", { class: "small", "aria-label": t("accUndoOf", r.name), onclick: async () => {
+        try { setState(await acceptEach(targets, { remove: true })); toast(t("accOpenAgain")); }
+        catch (e) { toast(t("error", e.message)); }
+      } }, t("accUndo")));
+  }
+  async function acceptEach(targets, body) {
+    let s;
+    for (const x of targets) s = await api("POST", "api/accept", { ...x, ...body });
+    return s;
   }
   // depgate-accept.json: the same accepted risks for the team and for depgate --ci
-  function acceptExport(ctx) {
+  // It holds all of them, also what the production / dev switch hides ("" when there is none).
+  function acceptedFile(ps) {
     const seen = new Set(), list = [];
-    for (const e of ctx.entries) {
-      const f = e.f, a = f.accepted;
-      if (!a || seen.has(f.key)) continue;
-      seen.add(f.key);
-      list.push({ key: f.key, pkg: f.pkg, reason: a.reason, until: String(a.until).slice(0, 10), at: a.at && !a.at.startsWith("0001") ? String(a.at).slice(0, 10) : undefined });
+    const add = (x, pkg) => {
+      const a = x && x.accepted;
+      if (!a || seen.has(x.key)) return;
+      seen.add(x.key);
+      list.push({ key: x.key, pkg, reason: a.reason, until: String(a.until).slice(0, 10), at: a.at && !a.at.startsWith("0001") ? String(a.at).slice(0, 10) : undefined });
+    };
+    for (const { report: r } of ps) {
+      if (!r) continue;
+      for (const f of r.findings || []) add(f, f.pkg);
+      for (const d of [...(r.docker || []), ...(r.server || [])]) add(d, d.file);
+      add(r.node, "Node.js");
+      for (const h of r.hygiene || []) add(h, h.file || h.id);
     }
-    if (!list.length) return null;
-    const text = JSON.stringify({ schema: "depgate/accept@1", accepted: list }, null, 2) + "\n";
+    return list.length ? JSON.stringify({ schema: "depgate/accept@1", accepted: list }, null, 2) + "\n" : "";
+  }
+  function acceptExport(ctx) {
+    const text = st.readOnly ? "" : acceptedFile(ctx.reps);
+    if (!text) return null;
     const dl = () => {
       const a = el("a", { href: URL.createObjectURL(new Blob([text], { type: "application/json" })), download: "depgate-accept.json" });
       document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
@@ -1612,7 +1684,9 @@
       el("span", { class: "grow" }),
       el("button", { class: "small", onclick: dl }, t("accExpBtn")));
   }
-  function openAccept(f, dirs) {
+  // r: { name, title, help }; targets: [{ dirs, key }]
+  function openAccept(r, targets) {
+    const count = targets.reduce((a, x) => a + x.dirs.length, 0);
     const close = () => { ov.remove(); document.removeEventListener("keydown", esc); };
     const esc = (e) => { if (e.key === "Escape") close(); };
     const reason = el("textarea", { class: "accreason", rows: "3", maxlength: "500", placeholder: t("accReasonPh") });
@@ -1620,16 +1694,16 @@
     const save = el("button", { class: "primary", onclick: async () => {
       if (!reason.value.trim()) { reason.focus(); return; }
       save.disabled = true;
-      try { const s2 = await api("POST", "api/accept", { dirs, key: f.key, reason: reason.value, days: +days.value }); close(); setState(s2); toast(t("accDone")); }
+      try { const s2 = await acceptEach(targets, { reason: reason.value, days: +days.value }); close(); setState(s2); toast(t("accDone")); }
       catch (e) { save.disabled = false; toast(t("error", e.message)); }
     } }, t("accSave"));
-    const dlg = el("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": t("accTitle", f.pkg) },
-      el("div", { class: "mhead" }, el("div", { class: "h3" }, t("accTitle", f.pkg + " " + f.current)), el("div", { class: "quiet" }, t("accHelp", f.pkg))),
+    const dlg = el("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": t("accTitle", r.name) },
+      el("div", { class: "mhead" }, el("div", { class: "h3" }, t("accTitle", r.name)), el("div", { class: "quiet" }, r.help)),
       el("div", { class: "pad accform" },
-        f.title ? el("div", { class: "quiet small" }, f.title) : null,
+        r.title ? el("div", { class: "quiet small" }, r.title) : null,
         el("label", null, t("accReason"), reason),
         el("label", { class: "inl" }, t("accFor"), days),
-        dirs.length > 1 ? el("div", { class: "quiet small" }, t("accWhere", dirs.length)) : null),
+        count > 1 ? el("div", { class: "quiet small" }, t("accWhere", count)) : null),
       el("div", { class: "pfoot" }, el("span", { class: "grow" }), el("button", { onclick: close }, t("close")), save));
     const ov = el("div", { class: "overlay", onclick: (e) => { if (e.target === ov) close(); } }, dlg);
     document.body.append(ov); document.addEventListener("keydown", esc); reason.focus();
@@ -1723,7 +1797,7 @@
   function itemList(label, cls, its) {
     if (!its.length) return null;
     return el("div", { class: "hitems" }, el("div", { class: "lbl " + cls }, label + " (" + its.length + ")"),
-      its.map((it) => el("div", { class: "hit" }, it.s ? el("span", { class: "chip " + (SEVC[it.s] || "sev-" + it.s) }, it.s) : el("span", { class: "chip" }, it.t), " ", itemText(it))));
+      its.map((it) => el("div", { class: "hit" }, it.s ? el("span", { class: "chip " + (SEVC[it.s] || "sev-" + it.s) }, it.s) : el("span", { class: "chip" }, it.t), it.g === "accepted" ? [" ", el("span", { class: "chip accepted" }, t("accChip"))] : null, " ", itemText(it))));
   }
   // package versions that changed in a scan: updated, back to an older version, added, removed
   const PKK = { down: ["pkDown", "warn", "↓"], add: ["pkAdd", "sev-high", "+"], remove: ["pkRemove", "", "−"], up: ["pkUp", "ok", "↑"] };
@@ -1997,7 +2071,7 @@
           return el("tr", { class: "clickable", onclick: () => select(p.dir) },
             el("td", null, el("div", null, s.malware ? el("span", { class: "chip sev-critical" }, t("malicious")) : null, " ", relName(p, g)), p.name !== baseName(p.dir) ? el("div", { class: "quiet small" }, p.name) : null),
             num(s.now_easy, true), num(s.now_code, true), num(s.plan), num(s.optional),
-            el("td", { class: nd && nd.need === "now" ? "bad" : "" }, nd ? (nd.version || nd.line || "?") + (nd.securityFix && nd.securityFix !== nd.version ? " → " + nd.securityFix : "") : "—"),
+            el("td", { class: nodeDue(nd) ? "bad" : "" }, nd ? (nd.version || nd.line || "?") + (nd.securityFix && nd.securityFix !== nd.version ? " → " + nd.securityFix : "") : "—"),
             st.readOnly ? null : [el("td", { class: "kt", "data-dir": p.dir }, "…"), el("td", { class: "ko", "data-dir": p.dir }, "…"), el("td", { class: "km", "data-dir": p.dir }, "…")]);
         }))));
     // trend, oldest open and time to fix per project, from the history
@@ -2019,33 +2093,19 @@
       }
     }).catch(() => {});
 
-    const dk = new Map(), dfiles = new Set(), refs = new Map();
+    const refs = new Map();
     for (const p of scanned) {
       for (const f of [...(p.report.dockerFiles || []), ...(p.report.serverFiles || [])]) {
         const l = relTo(joinPath(p.dir, f), g.dir) || f;
         if (!refs.has(l)) refs.set(l, fileRef(p, f, l));
       }
-      for (const f of p.report.dockerFiles || []) dfiles.add(relTo(joinPath(p.dir, f), g.dir) || f);
-      for (const d of p.report.docker || []) {
-        const abs = joinPath(p.dir, d.file);
-        const k = abs + "|" + d.line + "|" + d.rule + "|" + (d.service || "");
-        if (!dk.has(k)) dk.set(k, { ...d, abs });
-      }
     }
-    const merge = (issuesOf, filesOf) => {
-      const m = new Map(), fs = new Set();
-      for (const p of scanned) {
-        for (const f of filesOf(p.report) || []) fs.add(relTo(joinPath(p.dir, f), g.dir) || f);
-        for (const d of issuesOf(p.report) || []) {
-          const abs = joinPath(p.dir, d.file);
-          const k = abs + "|" + d.line + "|" + d.rule + "|" + (d.service || "");
-          if (!m.has(k)) m.set(k, { ...d, abs });
-        }
-      }
+    const merge = (kind, filesOf) => {
+      const fs = new Set();
+      for (const p of scanned) for (const f of filesOf(p.report) || []) fs.add(relTo(joinPath(p.dir, f), g.dir) || f);
       const sev = { high: 0, medium: 1, low: 2 };
-      return { issues: [...m.values()].sort((a, b) => sev[a.severity] - sev[b.severity] || a.abs.localeCompare(b.abs) || a.line - b.line), files: [...fs], label: (d) => relTo(d.abs, g.dir) || d.abs, ref: (l) => refs.get(l) };
+      return { ...splitIssues(mergeIssues(scanned, kind).sort((a, b) => sev[a.severity] - sev[b.severity] || a.abs.localeCompare(b.abs) || a.line - b.line)), files: [...fs], label: (d) => relTo(d.abs, g.dir) || d.abs, ref: (l) => refs.get(l) };
     };
-    const dIssues = [...dk.values()].sort((a, b) => ({ high: 0, medium: 1, low: 2 }[a.severity] - { high: 0, medium: 1, low: 2 }[b.severity]) || a.abs.localeCompare(b.abs) || a.line - b.line);
     const ctx = {
       reps: scanned, dir: g.dir, g, hkey: g.dir,
       entries: mergeFindings(scanned).map((e) => ({ f: e.f, where: e.where, rep: e.where[0].p.report })),
@@ -2060,10 +2120,10 @@
         return lines.length ? el("div", { class: "bulk multi" }, el("pre", null, lines.join("\n")), copyBtn(lines.join("\n"))) : null;
       },
       bundles: scanned.flatMap((p) => (p.report.bundles || []).map((b) => bundleCard({ ...b, command: b.command ? cdPrefix(p, g) + b.command : "" }, relName(p, g)))),
-      docker: { issues: dIssues, files: [...dfiles], label: (d) => relTo(d.abs, g.dir) || d.abs, ref: (l) => refs.get(l) },
-      server: merge((r) => r.server, (r) => r.serverFiles),
+      docker: merge("docker", (r) => r.dockerFiles),
+      server: merge("server", (r) => r.serverFiles),
       nodes: scanned.filter((p) => p.report.node).map((p) => ({ label: relName(p, g), n: p.report.node })),
-      hygBad: scanned.reduce((a, p) => a + (p.report.hygiene || []).filter((h) => !h.ok).length, 0),
+      hygBad: scanned.reduce((a, p) => a + badChecks(p.report).length, 0),
       env: () => el("div", { class: "side" }, folderNodeCard(g, scanned), folderHygieneCard(g, scanned)),
       migs: (e) => e.where.flatMap((w) => (w.f.migrate || []).map((m) => ({ m, label: e.where.length > 1 ? relName(w.p, g) : "" }))),
       errors: scanned.flatMap((p) => (p.report.errors || []).map((x) => relName(p, g) + ": " + x)),
@@ -2135,15 +2195,15 @@
       for (const im of p.report.images || []) {
         const abs = joinPath(p.dir, im.file), k = abs + ":" + im.line;
         if (seen.has(k)) continue;
-        const iss = [...(p.report.docker || []), ...(p.report.server || [])].filter((d) => d.file === im.file && d.line === im.line);
+        const all = [...(p.report.docker || []), ...(p.report.server || [])].filter((d) => d.file === im.file && d.line === im.line), iss = openOnly(all);
         const has = (...rules) => iss.some((d) => rules.includes(d.rule));
-        const state = im.unpinned ? "unk" : has("nginx-vulnerable", "caddy-vulnerable", "image-eol", "image-os-eol") ? "bad" : has("image-eol-soon") ? "eol" : has("image-outdated-patch", "caddy-outdated") ? "old" : "ok";
+        const state = im.unpinned ? "unk" : has("nginx-vulnerable", "caddy-vulnerable", "image-eol", "image-os-eol") ? "bad" : has("image-eol-soon") ? "eol" : has("image-outdated-patch", "caddy-outdated") ? "old" : iss.length < all.length ? "acc" : "ok";
         seen.set(k, { p, im, abs, state });
       }
     }
     return [...seen.values()];
   }
-  const STK = { ok: ["stOk", "ok"], old: ["stOld", "warn"], bad: ["stBad", "sev-critical"], eol: ["stEol", "warn"], unk: ["stUnk", ""] };
+  const STK = { ok: ["stOk", "ok"], acc: ["accChip", "accepted"], old: ["stOld", "warn"], bad: ["stBad", "sev-critical"], eol: ["stEol", "warn"], unk: ["stUnk", ""] };
   function newsView(ps) {
     const tab = state.ntab || "mine";
     const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": t("newsTitle") },
@@ -2167,7 +2227,7 @@
         const its = ((v && v.items) || []).filter((it) => it.mine && (it.where || []).some((w) => joinPath(w.dir, w.file) === r.abs && w.line === r.im.line));
         r.news = its.length;
         if (its.some((it) => it.kev || it.severity === "critical" || it.severity === "high")) r.state = "bad";
-        else if (its.length && r.state === "ok") r.state = "old";
+        else if (its.length && (r.state === "ok" || r.state === "acc")) r.state = "old";
       }
       body.replaceChildren(rows.length ? el("div", { class: "card ptable" },
         el("div", { class: "h3" }, t("stackTitle")), el("div", { class: "quiet small" }, t("stackHelp")),
@@ -2349,20 +2409,13 @@
   // ---------- the overall dashboard: every project together ----------
   function allCtx(ps) {
     const scanned = ps.filter((p) => p.report);
-    const merge = (issuesOf) => {
-      const m = new Map();
-      for (const p of scanned) for (const d of issuesOf(p.report) || []) {
-        const abs = joinPath(p.dir, d.file), k = abs + "|" + d.line + "|" + d.rule + "|" + (d.service || "");
-        if (!m.has(k)) m.set(k, { ...d, abs });
-      }
-      return { issues: [...m.values()], files: [], label: (d) => d.abs };
-    };
+    const merge = (kind) => ({ ...splitIssues(mergeIssues(scanned, kind)), files: [], label: (d) => d.abs });
     return envView({
       reps: scanned, dir: "", g: null, hkey: "*",
       entries: mergeFindings(scanned).map((e) => ({ f: e.f, where: e.where, rep: e.where[0].p.report })),
-      docker: merge((r) => r.docker), server: merge((r) => r.server),
+      docker: merge("docker"), server: merge("server"),
       nodes: scanned.filter((p) => p.report.node).map((p) => ({ label: p.name, n: p.report.node, p })),
-      hygBad: scanned.reduce((a, p) => a + (p.report.hygiene || []).filter((h) => !h.ok).length, 0),
+      hygBad: scanned.reduce((a, p) => a + badChecks(p.report).length, 0),
       migs: (e) => e.where.flatMap((w) => (w.f.migrate || []).map((m) => ({ m, label: "" }))),
     });
   }
@@ -2448,7 +2501,7 @@
             el("td", { title: r.p.dir }, el("div", null, projName(r.p)), el("div", { class: "quiet small" }, baseName(r.p.dir) !== projName(r.p) ? baseName(r.p.dir) : "")),
             el("td", null, el("span", { class: "chip lvl-" + r.lvl }, t(LVL[r.lvl]))),
             num(x2.mal.length, true), num(x2.urgent, true), num(x2.hits), num(x2.ds.length, x2.high > 0),
-            el("td", { class: nd && nd.need === "now" ? "bad" : "" }, nd ? (nd.version || nd.line || "?") : "—"),
+            el("td", { class: nodeDue(nd) ? "bad" : "" }, nd ? (nd.version || nd.line || "?") : "—"),
             el("td", { class: "kt", "data-dir": r.p.dir }, "…"), el("td", { class: "ko", "data-dir": r.p.dir }, "…"), el("td", { class: "km", "data-dir": r.p.dir }, "…"),
             el("td", { class: "quiet small" }, r.p.report.scannedAt ? fmtTime(r.p.report.scannedAt) : "—"));
         })))));
@@ -2485,31 +2538,40 @@
   function folderNodeCard(g, ps) {
     const withNode = ps.filter((p) => p.report.node);
     if (!withNode.length) return el("div", { class: "card" }, el("div", { class: "h3" }, "Node.js"), el("div", { class: "sub quiet" }, t("noNode")));
-    const bad = withNode.some((p) => p.report.node.need === "now");
+    const bad = withNode.some((p) => nodeDue(p.report.node));
     return el("div", { class: "card" + (bad ? " bad" : "") }, el("div", { class: "h3" }, t("nodeAll")),
       withNode.map((p) => {
         const nd = p.report.node, target = nd.securityFix || nd.latestInLine;
-        return el("div", { class: "q nrow" }, el("span", { class: "dot " + (nodeOpen(p.report) ? "" : needClass(nd.need)) }),
+        return el("div", { class: "q nrow" }, el("span", { class: "dot " + (nodeOpen(p.report) || nd.accepted ? "" : needClass(nd.need)) }),
           el("span", { class: "lbl" }, relName(p, g)),
           el("span", { class: "ans" }, "Node " + (nd.version || nd.line || "?") + (target && nd.version && target !== nd.version ? " → " + target : "")),
-          el("span", { class: "quiet small" }, nodeNeed(p.report) + (nd.vulns && nd.vulns.length ? " · " + nd.vulns.length + " CVE" : "")));
+          el("span", { class: "quiet small" }, nodeNeed(p.report) + (nd.vulns && nd.vulns.length ? " · " + nd.vulns.length + " CVE" : "")),
+          nodeRisk(nd, p.dir, relName(p, g)));
       }));
   }
   function folderHygieneCard(g, ps) {
     const by = new Map();
     for (const p of ps) for (const h of p.report.hygiene || []) {
-      if (!by.has(h.id)) by.set(h.id, { h, bad: [], all: 0 });
-      const e = by.get(h.id); e.all++; if (!h.ok) e.bad.push(p);
+      if (!by.has(h.id)) by.set(h.id, { h, bad: [], keys: [], acc: new Map() });
+      const e = by.get(h.id), a = h.accepted;
+      if (h.ok) continue;
+      if (!a) { e.h = h; e.bad.push(p); e.keys.push({ dirs: [p.dir], key: h.key }); continue; }
+      // accepted together: shown and undone together
+      const k = [a.reason, String(a.until).slice(0, 10), a.file || ""].join("|");
+      if (!e.acc.has(k)) e.acc.set(k, { h, ps: [], keys: [] });
+      e.acc.get(k).ps.push(p); e.acc.get(k).keys.push({ dirs: [p.dir], key: h.key });
     }
     const es = [...by.values()];
     const nbad = es.filter((e) => e.bad.length).length;
     return el("div", { class: "card hyg" },
       el("div", { class: "h3" }, t("hygAll"), el("span", { class: "chip" }, nbad ? t("hygBad", nbad) : t("hygOk"))),
-      es.map(({ h, bad }) => el("div", { class: "item " + (bad.length ? "no" : "ok") },
-        el("span", { class: "mk" }, bad.length ? "!" : "✓"),
+      es.map(({ h, bad, keys, acc }) => el("div", { class: "item " + (bad.length ? "no" : acc.size ? "acc" : "ok") },
+        el("span", { class: "mk" }, bad.length ? "!" : acc.size ? "~" : "✓"),
         el("div", null, el("div", null, tr(h.title)),
           bad.length ? el("div", { class: "d" }, t("inProjects", bad.map((p) => relName(p, g)).join(", "))) : null,
-          bad.length && h.fix ? el("div", null, h.file ? el("span", { class: "d" }, h.file + ": ") : null, el("code", null, h.fix)) : null))));
+          bad.length && h.fix ? el("div", null, h.file ? el("span", { class: "d" }, h.file + ": ") : null, el("code", null, h.fix)) : null,
+          setupRisk(h, null, keys),
+          [...acc.values()].map((x) => setupRisk(x.h, x.h.accepted, x.keys, x.ps.map((p) => relName(p, g)).join(", ")))))));
   }
 
   // ---------- AI prompt: everything to fix, where, to which version and why ----------
@@ -2533,11 +2595,11 @@
       const r = p.report, fs = (r.findings || []).filter((f) => ["now_easy", "now_code", "plan"].includes(f.group));
       fs.sort((a, b) => (order[a.kind] ?? 1) - (order[b.kind] ?? 1) || (b.priority || 0) - (a.priority || 0));
       const opt = (r.findings || []).filter((f) => f.group === "optional");
-      const nd = r.node && r.node.need && r.node.need !== "none" ? r.node : null;
+      const nd = r.node && r.node.need && r.node.need !== "none" && !r.node.accepted ? r.node : null;
       const bundles = r.bundles || [];
-      const dock = (r.docker || []).filter((d) => d.severity !== "low");
-      const srvI = (r.server || []).filter((d) => d.severity !== "low");
-      for (const h of (r.hygiene || []).filter((h) => !h.ok)) {
+      const dock = openOnly(r.docker).filter((d) => d.severity !== "low");
+      const srvI = openOnly(r.server).filter((d) => d.severity !== "low");
+      for (const h of badChecks(r)) {
         const k = h.id + "|" + (h.file || "") + "|" + (h.fix || "");
         if (!hygAll.has(k)) hygAll.set(k, { h, where: [] });
         hygAll.get(k).where.push(label(p));
@@ -3114,17 +3176,20 @@
     return L.join("\n");
   }
 
-  function nodeCard(p) {
+  const nodeRisk = (n, dir, who) => riskBlock({ accepted: n.accepted, name: (who ? who + ": " : "") + "Node.js " + (n.version || n.line || "?"), title: tr((n.why || [])[0]), back: "accBackNode" }, [{ dirs: [dir], key: n.key }]);
+  // the titles say the good state ("Install scripts disabled"), what is accepted is that it is not so
+  const setupRisk = (h, accepted, targets, who) => riskBlock({ accepted, who, name: t("accNotMet", tr(h.title)) + (h.file ? " (" + h.file + ")" : ""), title: tr(h.detail), back: "accBackSetup" }, targets);
+  function nodeCard(p, dir) {
     const n = p.node;
     if (!n) return el("div", { class: "card" }, el("div", { class: "h3" }, "Node.js"), el("div", { class: "sub quiet" }, t("noNode")));
-    const bad = n.need === "now";
+    const bad = nodeDue(n);
     const target = n.securityFix || n.latestInLine;
     return el("div", { class: "card" + (bad ? " bad" : "") },
       el("div", { class: "ctitle" }, el("span", { class: "pkg" }, "Node " + (n.version || n.line || "?")),
         target && n.version && target !== n.version ? el("span", { class: "ver" }, el("span", { class: "arr" }, "→"), target) : null,
         n.lts ? el("span", { class: "chip" }, "LTS " + n.lts) : null,
         n.eol ? el("span", { class: "chip" + (n.daysToEol != null && n.daysToEol < 90 ? " sev-high" : "") }, "EOL " + n.eol) : null),
-      el("div", { class: "q" }, el("span", { class: "dot " + (nodeOpen(p) ? "" : needClass(n.need)) }), el("span", { class: "lbl" }, t("qNeed")), el("span", { class: "ans" }, nodeNeed(p))),
+      el("div", { class: "q" }, el("span", { class: "dot " + (nodeOpen(p) || n.accepted ? "" : needClass(n.need)) }), el("span", { class: "lbl" }, t("qNeed")), el("span", { class: "ans" }, nodeNeed(p))),
       el("div", { class: "q" }, el("span", { class: "dot " + impClass(n.impact) }), el("span", { class: "lbl" }, t("qImpact")), el("span", { class: "ans" }, impText(n.impact))),
       n.why && n.why.length ? el("ul", { class: "why" }, list(n.why)) : null,
       el("ul", { class: "why" }, (n.sources || []).map((s) => el("li", null, `${s.file}: ${s.value}`))),
@@ -3132,19 +3197,21 @@
         el("ul", { class: "why" }, n.vulns.map((v) => el("li", null,
           safeURL(v.url) ? el("a", { href: v.url, target: "_blank", rel: "noopener noreferrer" }, (v.cve && v.cve[0]) || v.id) : (v.cve && v.cve[0]) || v.id,
           v.severity ? " · " + v.severity : "", " — ", v.title, v.env && v.env.length ? " (" + v.env.join(", ") + ")" : "")))) : null,
-      n.command ? el("div", { class: "fix" }, el("div", { class: "row" }, el("code", null, n.command), copyBtn(n.command.split("   #")[0]))) : null);
+      n.command ? el("div", { class: "fix" }, el("div", { class: "row" }, el("code", null, n.command), copyBtn(n.command.split("   #")[0]))) : null,
+      nodeRisk(n, dir));
   }
 
-  function hygieneCard(p) {
+  function hygieneCard(p, dir) {
     const hs = p.hygiene || [];
-    const bad = hs.filter((h) => !h.ok).length;
+    const bad = badChecks(p).length;
     return el("div", { class: "card hyg" },
       el("div", { class: "h3" }, t("hygiene"), el("span", { class: "chip" }, bad ? t("hygBad", bad) : t("hygOk"))),
-      hs.map((h) => el("div", { class: "item " + (h.ok ? "ok" : "no") },
-        el("span", { class: "mk" }, h.ok ? "✓" : "!"),
+      hs.map((h) => el("div", { class: "item " + (h.ok ? "ok" : h.accepted ? "acc" : "no") },
+        el("span", { class: "mk" }, h.ok ? "✓" : h.accepted ? "~" : "!"),
         el("div", null, el("div", null, tr(h.title)),
           !h.ok && tr(h.detail) ? el("div", { class: "d" }, tr(h.detail)) : null,
-          !h.ok && h.fix ? el("div", null, h.file ? el("span", { class: "d" }, h.file + ": ") : null, el("code", null, h.fix)) : null))));
+          !h.ok && h.fix ? el("div", null, h.file ? el("span", { class: "d" }, h.file + ": ") : null, el("code", null, h.fix)) : null,
+          h.ok ? null : setupRisk(h, h.accepted, [{ dirs: [dir], key: h.key }])))));
   }
 
   // ---------- authentication ----------

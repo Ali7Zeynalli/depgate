@@ -428,6 +428,11 @@ button.acc:hover { color: var(--ink); border-color: var(--quiet); }
 .accbox { margin: 8px 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--line2); display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; overflow-wrap: anywhere; }
 .accbox button { align-self: flex-start; }
 .chip.accepted { border-style: dashed; }
+.accsec > .ditem { padding: 10px 0; }
+.nrow > .accbox { flex: 1 1 100%; }
+.nrow > .accrow { margin: 0 0 0 auto; }
+.hyg .item > div:last-child { flex: 1; }
+.hyg .item.acc .mk { color: var(--quiet); }
 .accform { display: flex; flex-direction: column; gap: 12px; padding: 4px 18px 16px; }
 .accform label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
 .accform label.inl { flex-direction: row; align-items: center; gap: 10px; }
