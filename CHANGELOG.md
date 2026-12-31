@@ -4,6 +4,8 @@ Releases up to 0.23.0 are described on the [releases page](https://github.com/Al
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-31
+
 ### Fixed
 
 - A data source that does not answer, or a lockfile that cannot be read, no longer looks like "nothing found":
